@@ -5,6 +5,7 @@ from typing import TypedDict
 
 from flask import (
     Blueprint,
+    abort,
     current_app,
     flash,
     redirect,
@@ -217,9 +218,10 @@ def post(slug: str):
         select(Blogpost).where(Blogpost.slug == slug)
     )
 
-    if not blogpost:
-        flash("No blogpost with that slug exists.", category="error")
-        return redirect(url_for("blog.index"))
+    if not blogpost or (
+        not blogpost.published and not current_user.is_authenticated
+    ):
+        abort(404)
 
     html = markdown(
         blogpost.content or "",

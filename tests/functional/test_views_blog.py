@@ -103,11 +103,8 @@ class TestPost:
 
     def test_post_not_exist(self, test_client: FlaskClient) -> None:
         response = test_client.get("/blog/post/testing-slug")
-        assert response.status_code == 302
-        assert "/blog/" in response.headers["Location"]
-        response = test_client.get(response.headers["Location"])
-        assert response.status_code == 200
-        assert b"No blogpost with that slug exists." in response.get_data()
+        assert response.status_code == 404
+        assert "Location" not in response.headers
 
     def test_delete_redirect(
         self, test_client: FlaskClient, blogpost: Blogpost
