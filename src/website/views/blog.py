@@ -65,6 +65,8 @@ def create_post():
             )
         elif len(title) < 1:
             flash("Title is too short!", category="error")
+        elif not slug:
+            flash("Title must generate a nonempty slug!", category="error")
         elif len(content) < 1:
             flash("Blogpost is too short!", category="error")
         else:
@@ -133,6 +135,8 @@ def edit_post(id: int):
                 )
             elif len(title) < 1:
                 flash("Title is too short!", category="error")
+            elif not slug:
+                flash("Title must generate a nonempty slug!", category="error")
             elif len(content) < 1:
                 flash("Blogpost is too short!", category="error")
             else:
