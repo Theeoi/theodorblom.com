@@ -105,9 +105,13 @@ def create_post():
     return render_template(
         "pages/blog/editor.html.jinja",
         user=current_user,
-        blogpost=None,
         blogposts=drafts,
-        form_values=dict(title=title, tags=tags or "", content=content, published=published)
+        form_values=dict(
+            title=request.form.get("title", ""),
+            tags=request.form.get("tags", ""),
+            content=request.form.get("content", ""),
+            published=bool(request.form.get("published")),
+        )
         if request.method == "POST"
         else dict(title="", tags="", content="", published=False),
     )
@@ -156,9 +160,13 @@ def edit_post(id: int):
     return render_template(
         "pages/blog/editor.html.jinja",
         user=current_user,
-        blogpost=blogpost,
         blogposts=drafts,
-        form_values=dict(title=title, tags=tags or "", content=content, published=published)
+        form_values=dict(
+            title=request.form.get("title", ""),
+            tags=request.form.get("tags", ""),
+            content=request.form.get("content", ""),
+            published=bool(request.form.get("published")),
+        )
         if request.method == "POST"
         else dict(
             title=blogpost.title,
