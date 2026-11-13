@@ -50,6 +50,8 @@ class Statistics:
         request_date = cast(datetime | None, g.get("request_date"))
         if request_date is None:
             return
+        if request.endpoint == "home.site_ready":
+            return
 
         app, db, model = self._require_initialized()
 

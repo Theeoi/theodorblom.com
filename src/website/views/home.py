@@ -45,6 +45,11 @@ def static_from_root():
     return send_from_directory(home.static_folder, request.path[1:])
 
 
+@home.route("/readyz")
+def site_ready():
+    return {"status": "available"}, 200, {"Cache-Control": "no-store"}
+
+
 @home.route("/stats")
 @login_required
 def stats():
