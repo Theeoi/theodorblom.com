@@ -114,7 +114,9 @@ handling HTTPS and certificate renewal.
 For pushes to `main`, CI tests the application and builds the production image,
 including compiled stylesheets. Deployment transfers that image over SSH, loads
 it on the VPS, and restarts the Quadlet service. Dependencies and assets are not
-rebuilt on the VPS.
+rebuilt on the VPS. After restart, deployment polls the local `/readyz` endpoint
+and checks it over HTTPS through Nginx; deployment fails if either check does
+not succeed.
 
 See the [CI workflow](.github/workflows/test.yml) and
 [deployment workflow](.github/workflows/deploy.yml) for implementation details.
