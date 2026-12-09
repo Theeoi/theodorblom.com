@@ -56,6 +56,11 @@ if [[ ! -r "$instance_dir/config.py" ]]; then
     exit 1
 fi
 
+if ! command -v curl >/dev/null 2>&1; then
+    echo "curl is not available on the VPS. Required for deployment readiness checks." >&2
+    exit 1
+fi
+
 if [[ "$(podman info --format '{{.Host.Security.Rootless}}')" != true ]]; then
     echo "Deployment requires rootless Podman" >&2
     exit 1
