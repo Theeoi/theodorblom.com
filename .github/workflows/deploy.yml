@@ -1,5 +1,5 @@
 ---
-name: Deploy to VPS
+name: Deploy and verify production image
 
 "on":
     workflow_call:

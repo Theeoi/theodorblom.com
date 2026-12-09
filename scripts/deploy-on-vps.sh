@@ -56,6 +56,11 @@ if [[ ! -r "$instance_dir/config.py" ]]; then
     exit 1
 fi
 
+if ! command -v curl >/dev/null 2>&1; then
+    echo "curl is not available on the VPS. Required for deployment readiness checks." >&2
+    exit 1
+fi
+
 if [[ "$(podman info --format '{{.Host.Security.Rootless}}')" != true ]]; then
     echo "Deployment requires rootless Podman" >&2
     exit 1
@@ -106,5 +111,11 @@ mv -f -- "$temporary_quadlet" "$quadlet_file"
 # Regenerate the user service from the updated Quadlet before restarting it.
 systemctl --user daemon-reload
 systemctl --user restart theodorblom.service
+
+# Validate local app is running and is available through nginx.
+bash "$staging_dir/check-readiness.sh" \
+    http://127.0.0.1:8000/readyz "local" "$deploy_sha"
+bash "$staging_dir/check-readiness.sh" \
+    https://theodorblom.com/readyz "HTTPS" "$deploy_sha"
 
 echo "Service restart completed for $deploy_sha"

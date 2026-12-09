@@ -11,6 +11,7 @@ known_hosts_file="${3:?Missing pinned known-hosts file}"
 host="github@theodorblom.com"
 quadlet_template="deploy/theodorblom.container.in"
 vps_deploy_script="scripts/deploy-on-vps.sh"
+readiness_script="scripts/check-readiness.sh"
 
 if [[ ! "$deploy_sha" =~ ^[0-9a-f]{40}$ ]]; then
     echo "Invalid deployment commit SHA" >&2
@@ -36,6 +37,10 @@ if [[ ! -r "$vps_deploy_script" ]]; then
     echo "VPS deployment script is not readable: $vps_deploy_script" >&2
     exit 1
 fi
+if [[ ! -r "$readiness_script" ]]; then
+    echo "Readiness check script is not readable: $readiness_script" >&2
+    exit 1
+fi
 
 ## PREPARE REMOTE STAGING
 
@@ -58,6 +63,7 @@ cleanup() {
         # shellcheck disable=SC2029
         if ! ssh "${ssh_options[@]}" "$host" \
             "rm -f -- '$staging_dir/container-image.tar' '$staging_dir/theodorblom.container.in' \
+             '$staging_dir/check-readiness.sh' \
              && rmdir -- '$staging_dir'"; then
             echo "Warning: remote staging cleanup failed" >&2
         fi
@@ -83,6 +89,8 @@ scp "${ssh_options[@]}" "$image_archive" \
     "$host:$staging_dir/container-image.tar"
 scp "${ssh_options[@]}" "$quadlet_template" \
     "$host:$staging_dir/theodorblom.container.in"
+scp "${ssh_options[@]}" "$readiness_script" \
+    "$host:$staging_dir/check-readiness.sh"
 
 ## RUN DEPLOYMENT ON VPS
 
