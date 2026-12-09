@@ -107,4 +107,10 @@ mv -f -- "$temporary_quadlet" "$quadlet_file"
 systemctl --user daemon-reload
 systemctl --user restart theodorblom.service
 
+# Validate local app is running and is available through nginx.
+bash "$staging_dir/check-readiness.sh" \
+    http://127.0.0.1:8000/readyz "local" "$deploy_sha"
+bash "$staging_dir/check-readiness.sh" \
+    https://www.theodorblom.com/readyz "HTTPS" "$deploy_sha"
+
 echo "Service restart completed for $deploy_sha"
