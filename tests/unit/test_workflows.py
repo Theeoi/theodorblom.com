@@ -29,9 +29,12 @@ def test_readiness_check_retries_and_fails(
     _ = curl.write_text(
         """
         #!/bin/bash
+        if [[ "$MODE" == retry && -s "$ATTEMPTS" ]]; then
+            printf '200'
+        else
+            printf '302'
+        fi
         printf x >> "$ATTEMPTS"
-        if [[ "$MODE" == fail ]]; then exit 1; fi
-        [[ $(wc -c < "$ATTEMPTS") -gt 1 ]]
         """
     )
     curl.chmod(0o755)

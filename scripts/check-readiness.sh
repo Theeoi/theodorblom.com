@@ -6,7 +6,10 @@ stage="${2:?Missing readiness stage}"
 deploy_sha="${3:?Missing deployment commit SHA}"
 
 for attempt in {1..10}; do
-    if curl --fail --silent --show-error --max-time 2 "$url" >/dev/null 2>&1; then
+    if status=$(
+        curl --silent --max-time 2 --output /dev/null --write-out '%{http_code}' "$url"
+    ) &&
+        [[ "$status" == 200 ]]; then
         exit 0
     fi
     if [[ "$attempt" == 10 ]]; then

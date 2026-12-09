@@ -111,6 +111,6 @@ systemctl --user restart theodorblom.service
 bash "$staging_dir/check-readiness.sh" \
     http://127.0.0.1:8000/readyz "local" "$deploy_sha"
 bash "$staging_dir/check-readiness.sh" \
-    https://www.theodorblom.com/readyz "HTTPS" "$deploy_sha"
+    https://theodorblom.com/readyz "HTTPS" "$deploy_sha"
 
 echo "Service restart completed for $deploy_sha"
