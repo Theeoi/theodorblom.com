@@ -1,6 +1,9 @@
 """Views for the / url."""
 
+import sqlite3
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import cast
 
 from flask import (
@@ -11,7 +14,11 @@ from flask import (
 )
 from flask_login import current_user, login_required
 from jinja2_fragments.flask import render_block
+from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 
+from app.database import db
+from app.database.models import Blogpost, Request, User
 from stats import statistics
 
 home = Blueprint("home", __name__, url_prefix="", static_folder="../static")
@@ -47,7 +54,30 @@ def static_from_root():
 
 @home.route("/readyz")
 def site_ready():
-    return {"status": "available"}, 200, {"Cache-Control": "no-store"}
+    try:
+        for bind, column in (
+            (None, Request.index),
+            ("auth", User.id),
+            ("blog", Blogpost.id),
+        ):
+            engine = db.engines[bind]
+            database = engine.url.database
+            if not database:
+                raise sqlite3.OperationalError("No SQLite database configured")
+            statement = (
+                select(column)
+                .limit(1)
+                .compile(
+                    dialect=engine.dialect,
+                    compile_kwargs={"literal_binds": True},
+                )
+            )
+            uri = f"{Path(database).resolve().as_uri()}?mode=ro"
+            with closing(sqlite3.connect(uri, uri=True, timeout=0.25)) as conn:
+                conn.execute(str(statement)).fetchone()
+    except sqlite3.Error, SQLAlchemyError, KeyError, OSError, ValueError:
+        return {"status": "unavailable"}, 503, {"Cache-Control": "no-store"}
+    return {"status": "ready"}, 200, {"Cache-Control": "no-store"}
 
 
 @home.route("/stats")
