@@ -31,4 +31,28 @@ section#landing {
     object-fit: cover;
     object-position: 85% 60%;
   }
+
+  .landing-arrow {
+    position: absolute;
+    z-index: 3;
+    inset-block-end: 2rem;
+    display: grid;
+    place-items: center;
+    inline-size: 3rem;
+    block-size: 3rem;
+    border-radius: 50%;
+    color: map.get($clr-primary, "fg");
+    background: radial-gradient(
+      circle closest-side,
+      rgba(map.get($clr-primary, "bg-dark"), 0.33) 10%,
+      rgba(map.get($clr-primary, "bg-dark"), 0) 100%
+    );
+
+    &:hover,
+    &:focus-visible {
+      background: map.get($clr-primary, "bg");
+      outline: 2px solid map.get($clr-accent, "green");
+      outline-offset: -5px;
+    }
+  }
 }
