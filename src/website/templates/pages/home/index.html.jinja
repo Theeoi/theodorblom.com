@@ -1,25 +1,41 @@
 {% extends "base/base.html.jinja" %}
 {% block content %}
-  <main>
-    <section id="landing">
-      <div>
-        <h1 id="typeit">Theodor Blom</h1>
-        <p>Engineering Consultant</p>
-      </div>
-      <img src="{{ url_for('static', filename='resources/img/landing.jpg') }}"
-           alt="Photo of Theodor Blom"
-           height=""
-           width="" />
-    </section>
-  </main>
+    <main>
+        <section id="landing">
+            <div>
+                <h1 id="typeit">Theodor Blom</h1>
+                <p>Engineering Consultant</p>
+            </div>
+            <img src="{{ url_for('static', filename='resources/img/landing.jpg') }}"
+                 alt="Photo of Theodor Blom"
+                 height=""
+                 width="" />
+        </section>
+        <section id="about">
+            <h2>About me</h2>
+            <p>Short paragraph about me.</p>
+        </section>
+        <section id="projects">
+            <h2>Personal Projects</h2>
+            <p>List of highlighted projects with image and story.</p>
+        </section>
+        <section id="writing">
+            <h2>Writing</h2>
+            <p>Three latest blogposts and a link to /now.</p>
+        </section>
+        <section id="contact">
+            <h2>Get in touch</h2>
+            <p>Call-to-action contact on LinkedIn. Email as second option.</p>
+        </section>
+    </main>
 {% endblock content %}
 {% block additional_js %}
-  <script src="https://unpkg.com/typeit@8.7.0/dist/index.umd.js"></script>
-  <script>
+    <script src="https://unpkg.com/typeit@8.7.0/dist/index.umd.js"></script>
+    <script>
   new TypeIt("#typeit", {
     speed: 250,
     lifeLike: true,
     waitUntilVisible: true,
   }).go();
-  </script>
+    </script>
 {% endblock additional_js %}
