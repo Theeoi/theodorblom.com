@@ -111,3 +111,17 @@ def stats():
         end_date=str(end_date.date()),
         stats=stats,
     )
+
+
+@home.route("/about")
+def about():
+    """Definition of the /about site."""
+
+    return {"status": "placeholder"}, 200, {"Cache-Control": "no-store"}
+
+
+@home.route("/now")
+def now():
+    """Definition of the /now site."""
+
+    return {"status": "placeholder"}, 200, {"Cache-Control": "no-store"}
