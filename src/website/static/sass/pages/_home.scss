@@ -16,6 +16,7 @@ section#landing {
     color: map.get($map: $clr-primary, $key: "bg-dark");
 
     & h1 {
+      margin-block-end: 0;
       padding-block-end: 0.5rem;
       font-weight: map.get($map: $font-weight, $key: "bolder");
     }
