@@ -56,3 +56,30 @@ section#landing {
     }
   }
 }
+
+#landing ~ section:not(:last-of-type) {
+  padding-block-end: $edge-padding;
+}
+
+section#about {
+  justify-items: start;
+
+  .about-hi {
+    position: relative;
+
+    &::after {
+      content: "";
+      position: absolute;
+      inset-inline-start: -0.2rem;
+      inset-block-end: -0.5rem;
+      inline-size: 3.8rem;
+      block-size: 4px;
+      background: map.get($clr-accent, "purple");
+    }
+  }
+
+  a {
+    margin-block-start: 1.5rem;
+    @include press-me-text;
+  }
+}

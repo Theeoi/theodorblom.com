@@ -71,6 +71,16 @@
   }
 }
 
+@mixin press-me-text {
+  cursor: pointer;
+  color: map.get($clr-accent, "cyan");
+
+  &:hover {
+    text-decoration: underline;
+    color: map.get($clr-accent, "green");
+  }
+}
+
 @mixin form-column {
   display: flex;
   flex-direction: column;
