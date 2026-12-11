@@ -161,3 +161,33 @@ section#on-my-mind {
   }
 }
 
+section#get-in-touch {
+  @include limit-width;
+  margin-inline: auto;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+
+  > h2 {
+    grid-column: 1 / -1;
+  }
+
+  > p {
+    grid-column: 1 / -1;
+    display: grid;
+    justify-self: stretch;
+    grid-template-columns: subgrid;
+    align-items: center;
+
+    > span {
+      text-align: end;
+    }
+  }
+
+  a {
+    @include press-me-text;
+    display: grid;
+    grid-template-columns: 1.25rem minmax(0, 1fr);
+    gap: 0.25rem;
+    align-items: center;
+  }
+}
