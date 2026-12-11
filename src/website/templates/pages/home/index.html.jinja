@@ -30,8 +30,55 @@
             <a href="{{ url_for("home.about") }}">More about me..</a>
         </section>
         <section id="projects">
-            <h2>Personal Projects</h2>
-            <p>List of highlighted projects with image and story.</p>
+            <h2>Selected Projects</h2>
+            <article class="project">
+                <img src="{{ url_for('static', filename='resources/img/project-website.png') }}"
+                     alt="A screenshot from the first edition of this website."
+                     loading="lazy" />
+                <div>
+                    <h3>This website</h3>
+                    <p>
+                        I wanted a place of my own on the web, and building it from scratch
+                        on my own vps sounded more fun than signing up for a hosted service.
+                        Starting out I did not know anything about web development, and now
+                        I have a place to experiment and share.
+                    </p>
+                    <a href="https://github.com/Theeoi/theodorblom.com">
+                        Explore the code running this site..
+                    </a>
+                </div>
+            </article>
+            <article class="project">
+                <img src="https://raw.githubusercontent.com/Theeoi/archrice/refs/heads/_screenshots/v2.0.0/desktop2.png"
+                     alt="A screenshot of my Linux desktop."
+                     loading="lazy" />
+                <div>
+                    <h3>Making my computer feel like mine</h3>
+                    <p>
+                        Ever since stumbling onto Linux in 2019 I have been facinated by
+                        the inner workings of computers. Archrice is where I keep the pieces
+                        of my Arch Linux setup and is continously improving it according to
+                        my taste.
+                    </p>
+                    <a href="https://github.com/Theeoi/archrice">Explore my Linux setup..</a>
+                </div>
+            </article>
+            <article class="project">
+                <img src="https://raw.githubusercontent.com/Theeoi/dndnote/refs/heads/main/assets/example-preview.png"
+                     alt="A render of the note produced by dndnote."
+                     loading="lazy" />
+                <div>
+                    <h3>Handwritten notes, typeset in LaTeX</h3>
+                    <p>
+                        I made dndnote to typeset one-page letters for Dungeons & Dragons.
+                        It’s a small LaTeX class that turns plain text into something that
+                        looks like a handwritten letter on parchment.
+                    </p>
+                    <a href="https://github.com/Theeoi/dndnote">Explore dndnote..</a>
+                </div>
+            </article>
+            <span aria-hidden="true">⋮</span>
+            <a href="https://github.com/Theeoi">Explore more projects..</a>
         </section>
         <section id="writing">
             <h2>Writing</h2>

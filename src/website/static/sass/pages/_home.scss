@@ -83,3 +83,50 @@ section#about {
     @include press-me-text;
   }
 }
+
+section#projects {
+  row-gap: 1rem;
+
+  .project {
+    @include limit-width;
+    display: grid;
+    align-items: center;
+    justify-items: center;
+    gap: 1rem;
+    padding: 1rem;
+
+    > img {
+      width: 80%;
+      height: auto;
+      outline: 2px solid map.get($clr-accent, "orange");
+      box-shadow: 0 8px 8px 0 rgba(0, 0, 0, 0.2);
+    }
+
+    > div > p {
+      margin-block-end: 1.5rem;
+    }
+
+    @include media-size(">medium") {
+     grid-template-columns: 2fr 5fr;
+     grid-template-areas: "image copy";
+
+     > img {
+       grid-area: image;
+       width: 100%;
+     }
+
+     > div {
+       grid-area: copy;
+     }
+
+     &:nth-of-type(even) {
+       grid-template-columns: 5fr 2fr;
+       grid-template-areas: "copy image";
+     }
+    }
+  }
+
+  a {
+    @include press-me-text;
+  }
+}
