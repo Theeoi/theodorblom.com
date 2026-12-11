@@ -27,8 +27,18 @@ home = Blueprint("home", __name__, url_prefix="", static_folder="../static")
 @home.route("/")
 def index():
     """Definition of the / site."""
+    latest_posts = db.session.scalars(
+        select(Blogpost)
+        .where(Blogpost.published.is_(True))
+        .order_by(Blogpost.date_created.desc(), Blogpost.id.desc())
+        .limit(3)
+    ).all()
 
-    return render_template("pages/home/index.html.jinja", user=current_user)
+    return render_template(
+        "pages/home/index.html.jinja",
+        user=current_user,
+        latest_posts=latest_posts,
+    )
 
 
 @home.put("/_user-nav")

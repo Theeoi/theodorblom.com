@@ -80,9 +80,17 @@
             <span aria-hidden="true">⋮</span>
             <a href="https://github.com/Theeoi">Explore more projects..</a>
         </section>
-        <section id="writing">
-            <h2>Writing</h2>
-            <p>Three latest blogposts and a link to /now.</p>
+        <section id="on-my-mind">
+            <h2>On My Mind</h2>
+            <a class="now-link"
+               href="{{ url_for("home.now") }}">What I'm up to now..</a>
+            {% if latest_posts %}
+                {% with blogposts=latest_posts %}
+                    {% include "components/_blogpost-cards.html.jinja" %}
+                {% endwith %}
+            {% endif %}
+            <span aria-hidden="true">⋮</span>
+            <a href="{{ url_for("blog.index") }}">All blogposts..</a>
         </section>
         <section id="contact">
             <h2>Get in Touch</h2>

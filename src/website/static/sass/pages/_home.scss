@@ -130,3 +130,34 @@ section#projects {
     @include press-me-text;
   }
 }
+
+section#on-my-mind {
+  a:not(.card-link) {
+    @include press-me-text;
+  }
+
+  > .now-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 1rem;
+    margin-block: 1rem 1.5rem;
+    padding: 1rem 1.5rem;
+    border: 2px solid map.get($clr-accent, "purple");
+    border-radius: 999px;
+    background-color: rgba(map.get($clr-accent, "green"), 0.05);
+
+    &::before {
+      content: "";
+      flex: none;
+      width: 0.5rem;
+      height: 0.5rem;
+      border-radius: 50%;
+      background-color: map.get($clr-accent, "yellow");
+    }
+  }
+
+  > span {
+    margin-block: 1rem;
+  }
+}
+
