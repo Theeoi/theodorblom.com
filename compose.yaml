@@ -17,8 +17,9 @@ services:
             - /app/src/website/static/css
         command:
             - sh
-            - -c
+            - -ec
             - |
-                uv run --locked --no-sync scripts/compile_sass.py &&
+                uv run --locked --no-sync scripts/compile_sass.py
+                sass --watch src/website/static/sass:src/website/static/css &
                 exec flask --app 'app:create_app(mode="development")' run \
                   --debug --no-debugger --host=0.0.0.0
