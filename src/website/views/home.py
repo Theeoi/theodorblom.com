@@ -133,11 +133,15 @@ def stats():
 def about():
     """Definition of the /about site."""
 
-    return {"status": "placeholder"}, 200, {"Cache-Control": "no-store"}
+    return render_template(
+        "pages/placeholder.html.jinja", user=current_user, title="About me"
+    )
 
 
 @home.route("/now")
 def now():
     """Definition of the /now site."""
 
-    return {"status": "placeholder"}, 200, {"Cache-Control": "no-store"}
+    return render_template(
+        "pages/placeholder.html.jinja", user=current_user, title="Now"
+    )
