@@ -26,7 +26,9 @@ blog = Blueprint("blog", __name__, url_prefix="/blog")
 def index():
     """Definition of the /blog site."""
     blogposts: Sequence[Blogpost] = db.session.scalars(
-        select(Blogpost).where(Blogpost.published.is_(True))
+        select(Blogpost)
+        .where(Blogpost.published.is_(True))
+        .order_by(Blogpost.date_created.desc(), Blogpost.id.desc())
     ).all()
 
     return render_template(
@@ -39,7 +41,9 @@ def index():
 def create_post():
     """Definition of the /blog/editor site."""
     drafts: Sequence[Blogpost] = db.session.scalars(
-        select(Blogpost).where(Blogpost.published.is_(False))
+        select(Blogpost)
+        .where(Blogpost.published.is_(False))
+        .order_by(Blogpost.date_created.desc(), Blogpost.id.desc())
     ).all()
 
     if request.method == "POST":
@@ -99,7 +103,9 @@ def edit_post(id: int):
         select(Blogpost).where(Blogpost.id == id)
     )
     drafts: Sequence[Blogpost] = db.session.scalars(
-        select(Blogpost).where(Blogpost.published.is_(False))
+        select(Blogpost)
+        .where(Blogpost.published.is_(False))
+        .order_by(Blogpost.date_created.desc(), Blogpost.id.desc())
     ).all()
 
     if not blogpost:

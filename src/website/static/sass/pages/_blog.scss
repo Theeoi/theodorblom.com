@@ -21,6 +21,7 @@
     "title tags"
     "date tags";
   gap: 0.5rem;
+  overflow-wrap: anywhere;
   width: $max-content-width;
   @include limit-width;
   padding: 1rem;

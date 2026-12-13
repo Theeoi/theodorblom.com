@@ -1,7 +1,9 @@
+from datetime import timedelta
+
 import pytest
 from flask.testing import FlaskClient
 from slugify import slugify
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.database import db
 from app.database.models import Blogpost
@@ -17,14 +19,40 @@ class TestIndex:
     def test_blog_entry(
         self, test_client: FlaskClient, blogpost: Blogpost
     ) -> None:
-        response = test_client.get("/blog", follow_redirects=True)
-        assert response.status_code == 200
-        assert f"<h3>{blogpost.title}</h3>" in response.text
         assert blogpost.date_created is not None
-        assert (
-            f'class="metainfo">{blogpost.date_created.date()}' in response.text
-        )
-        assert b'<div class="tags"' in response.get_data()
+        older_post = Blogpost()
+        older_post.title = "Older post"
+        older_post.slug = "older-post"
+        older_post.tags = "test"
+        older_post.content = "test"
+        older_post.published = True
+        older_post.date_created = blogpost.date_created - timedelta(days=1)
+
+        db.session.add(older_post)
+        db.session.commit()
+
+        try:
+            response = test_client.get("/blog", follow_redirects=True)
+            assert response.status_code == 200
+            assert f"<h3>{blogpost.title}</h3>" in response.text
+            assert (
+                f'class="metainfo">{blogpost.date_created.date()}'
+                in response.text
+            )
+            assert b'<div class="tags"' in response.get_data()
+
+            newer_slug = blogpost.slug
+            older_slug = older_post.slug
+            assert newer_slug is not None
+            assert older_slug is not None
+            assert response.text.index(newer_slug) < response.text.index(
+                older_slug
+            )
+        finally:
+            _ = db.session.execute(
+                delete(Blogpost).where(Blogpost.id == older_post.id)
+            )
+            db.session.commit()
 
 
 class TestPost:

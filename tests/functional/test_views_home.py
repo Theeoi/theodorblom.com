@@ -1,5 +1,11 @@
+from datetime import datetime
+
 import pytest
 from flask.testing import FlaskClient
+from sqlalchemy import delete
+
+from app.database import db
+from app.database.models import Blogpost
 
 
 def test_robots(test_client: FlaskClient):
@@ -45,6 +51,78 @@ class TestIndex:
         assert response.status_code == 200
         assert b"/img/landing.jpg" in response.get_data()
         assert b'<h1 id="typeit">Theodor Blom</h1>' in response.get_data()
+
+    def test_index_shows_three_newest_published_posts(
+        self, test_client: FlaskClient
+    ) -> None:
+        posts: list[Blogpost] = []
+        for slug, date, published in (
+            ("oldest", datetime(2026, 1, 1), True),
+            ("tie-first", datetime(2026, 1, 3), True),
+            ("tie-second", datetime(2026, 1, 3), True),
+            ("next-newest", datetime(2026, 1, 2), True),
+            ("newest-draft", datetime(2026, 1, 4), False),
+        ):
+            post = Blogpost()
+            post.title = slug
+            post.slug = slug
+            post.tags = "test"
+            post.content = "test"
+            post.published = published
+            post.date_created = date
+            posts.append(post)
+
+        db.session.add_all(posts)
+        db.session.commit()
+
+        try:
+            response = test_client.get("/")
+
+            assert response.status_code == 200
+            links = [
+                f'href="/blog/post/{slug}"'
+                for slug in ("tie-second", "tie-first", "next-newest")
+            ]
+            assert [response.text.index(link) for link in links] == sorted(
+                response.text.index(link) for link in links
+            )
+            assert "oldest" not in response.text
+            assert "newest-draft" not in response.text
+        finally:
+            _ = db.session.execute(
+                delete(Blogpost).where(
+                    Blogpost.slug.in_([post.slug for post in posts])
+                )
+            )
+            db.session.commit()
+
+    def test_homepage_renders_when_blog_table_is_missing(
+        self, file_db_client: FlaskClient
+    ) -> None:
+        with (
+            file_db_client.application.app_context(),
+            db.engines["blog"].begin() as connection,
+        ):
+            _ = connection.exec_driver_sql("DROP TABLE blogpost")
+
+        response = file_db_client.get("/")
+
+        assert response.status_code == 200
+        assert b"Get in Touch" in response.get_data()
+        assert b'class="blogpost-card"' not in response.get_data()
+
+    @pytest.mark.parametrize(
+        ("path", "title"), [("/about", "About me"), ("/now", "Now")]
+    )
+    def test_placeholder_pages(
+        self, test_client: FlaskClient, path: str, title: str
+    ) -> None:
+        response = test_client.get(path)
+
+        assert response.status_code == 200
+        assert response.content_type.startswith("text/html")
+        assert f"<h1>{title}</h1>" in response.text
+        assert '<nav class="nav"' in response.text
 
     def test_index_post(self, test_client: FlaskClient):
         response = test_client.post("/")

@@ -1,25 +1,136 @@
 {% extends "base/base.html.jinja" %}
 {% block content %}
-  <main>
-    <section id="landing">
-      <div>
-        <h1 id="typeit">Theodor Blom</h1>
-        <p>Engineering Consultant</p>
-      </div>
-      <img src="{{ url_for('static', filename='resources/img/landing.jpg') }}"
-           alt="Photo of Theodor Blom"
-           height=""
-           width="" />
-    </section>
-  </main>
+    <main>
+        <section id="landing">
+            <div>
+                <h1 id="typeit">Theodor Blom</h1>
+                <p>Engineering Consultant</p>
+            </div>
+            <img src="{{ url_for('static', filename='resources/img/landing.jpg') }}"
+                 alt="Photo of Theodor Blom"
+                 height=""
+                 width="" />
+            <a class="landing-arrow"
+               href="#about"
+               aria-label="Scroll to About me">
+                <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+            </a>
+        </section>
+        <section id="about">
+            <h2 class="about-greeting">
+                <span class="about-hi">Hi!</span><span aria-hidden="true">👋</span> I'm Theo,
+            </h2>
+            <p>
+                an engineering consultant that enjoy planning projects and getting
+                hands-on with the work. I like working with people, especially figuring
+                out what makes it easier for a team to do great work together. I write
+                code, tinker with my Linux setup, sing in a choir, and run Dungeons &
+                Dragons games.
+            </p>
+            <a href="{{ url_for("home.about") }}">More about me..</a>
+        </section>
+        <section id="projects">
+            <h2>Selected Projects</h2>
+            <article class="project">
+                <img src="{{ url_for('static', filename='resources/img/project-website.webp') }}"
+                     alt="A screenshot from the first edition of this website."
+                     width="589"
+                     height="787"
+                     loading="lazy" />
+                <div>
+                    <h3>This Website</h3>
+                    <p>
+                        I wanted a place of my own on the web, and building it from scratch
+                        on my own vps sounded more fun than signing up for a hosted service.
+                        Starting out I did not know anything about web development, and now
+                        I have a place to experiment and share.
+                    </p>
+                    <a href="https://github.com/Theeoi/theodorblom.com">
+                        Explore the code running this site..
+                    </a>
+                </div>
+            </article>
+            <article class="project">
+                <img src="{{ url_for('static', filename='resources/img/project-archrice.webp') }}"
+                     alt="A screenshot of my Linux desktop."
+                     width="800"
+                     height="534"
+                     loading="lazy" />
+                <div>
+                    <h3>Making my Computer Feel Like Mine</h3>
+                    <p>
+                        Ever since stumbling onto Linux in 2019 I have been facinated by
+                        the inner workings of computers. Archrice is where I keep the pieces
+                        of my Arch Linux setup and is continously improving it according to
+                        my taste.
+                    </p>
+                    <a href="https://github.com/Theeoi/archrice">Explore my Linux setup..</a>
+                </div>
+            </article>
+            <article class="project">
+                <img src="{{ url_for('static', filename='resources/img/project-dndnote.webp') }}"
+                     alt="A render of the note produced by dndnote."
+                     width="800"
+                     height="1036"
+                     loading="lazy" />
+                <div>
+                    <h3>Handwritten Notes, Typeset in LaTeX</h3>
+                    <p>
+                        I made dndnote to typeset one-page letters for Dungeons & Dragons.
+                        It’s a small LaTeX class that turns plain text into something that
+                        looks like a handwritten letter on parchment.
+                    </p>
+                    <a href="https://github.com/Theeoi/dndnote">Explore dndnote..</a>
+                </div>
+            </article>
+            <span aria-hidden="true">⋮</span>
+            <a href="https://github.com/Theeoi">Explore more projects..</a>
+        </section>
+        <section id="on-my-mind">
+            <h2>On My Mind</h2>
+            <a class="now-link"
+               href="{{ url_for("home.now") }}">What I'm up to now..</a>
+            {% if latest_posts %}
+                {% with blogposts=latest_posts %}
+                    {% include "components/_blogpost-cards.html.jinja" %}
+                {% endwith %}
+            {% endif %}
+            <span aria-hidden="true">⋮</span>
+            <a href="{{ url_for("blog.index") }}">All blogposts..</a>
+        </section>
+        <section id="get-in-touch">
+            <h2>Get in Touch</h2>
+            <p>
+                <span>Want to talk work or projects?</span>
+                <a href="https://www.linkedin.com/in/theodor-blom-35498a133/">
+                    <i class="fab fa-linkedin" aria-hidden="true"></i>
+                    Connect on LinkedIn
+                </a>
+            </p>
+            <p>
+                <span>Up for a casual conversation?</span>
+                <a href="https://www.threads.com/@theoalexanderb">
+                    <i class="fab fa-threads" aria-hidden="true"></i>
+                    Find me on Threads
+                </a>
+            </p>
+            <p>
+                <span>Prefer email?</span>
+                <a href="mailto:me@theodorblom.com">
+                    <i class="fas fa-envelope" aria-hidden="true"></i>
+                    Send me an email
+                </a>
+            </p>
+        </section>
+    </main>
 {% endblock content %}
 {% block additional_js %}
-  <script src="https://unpkg.com/typeit@8.7.0/dist/index.umd.js"></script>
-  <script>
+    <script src="https://unpkg.com/typeit@8.7.0/dist/index.umd.js"></script>
+    <script>
   new TypeIt("#typeit", {
     speed: 250,
     lifeLike: true,
     waitUntilVisible: true,
   }).go();
-  </script>
+    </script>
 {% endblock additional_js %}

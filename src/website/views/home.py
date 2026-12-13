@@ -8,6 +8,7 @@ from typing import cast
 
 from flask import (
     Blueprint,
+    current_app,
     render_template,
     request,
     send_from_directory,
@@ -27,8 +28,23 @@ home = Blueprint("home", __name__, url_prefix="", static_folder="../static")
 @home.route("/")
 def index():
     """Definition of the / site."""
+    try:
+        latest_posts = db.session.scalars(
+            select(Blogpost)
+            .where(Blogpost.published.is_(True))
+            .order_by(Blogpost.date_created.desc(), Blogpost.id.desc())
+            .limit(3)
+        ).all()
+    except SQLAlchemyError:
+        db.session.rollback()
+        current_app.logger.exception("Could not load recent blogposts.")
+        latest_posts = []
 
-    return render_template("pages/home/index.html.jinja", user=current_user)
+    return render_template(
+        "pages/home/index.html.jinja",
+        user=current_user,
+        latest_posts=latest_posts,
+    )
 
 
 @home.put("/_user-nav")
@@ -110,4 +126,22 @@ def stats():
         start_date=str(start_date.date()),
         end_date=str(end_date.date()),
         stats=stats,
+    )
+
+
+@home.route("/about")
+def about():
+    """Definition of the /about site."""
+
+    return render_template(
+        "pages/placeholder.html.jinja", user=current_user, title="About me"
+    )
+
+
+@home.route("/now")
+def now():
+    """Definition of the /now site."""
+
+    return render_template(
+        "pages/placeholder.html.jinja", user=current_user, title="Now"
     )

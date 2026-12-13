@@ -1,4 +1,5 @@
 from collections.abc import Generator
+from pathlib import Path
 
 import pytest
 from flask.app import Flask
@@ -61,6 +62,26 @@ def test_client(
             finally:
                 for engine in db.engines.values():
                     engine.dispose()
+
+
+@pytest.fixture
+def file_db_client(tmp_path: Path) -> Generator[FlaskClient]:
+    test_config: dict[str, object] = {
+        "SECRET_KEY": "test-secret",
+        "SQLALCHEMY_DATABASE_URI": f"sqlite:///{tmp_path / 'default.db'}",
+        "SQLALCHEMY_BINDS": {
+            "auth": f"sqlite:///{tmp_path / 'auth.db'}",
+            "blog": f"sqlite:///{tmp_path / 'blog.db'}",
+        },
+    }
+    app = create_app(test_config, mode="testing", instance_path=str(tmp_path))
+    try:
+        yield app.test_client()
+    finally:
+        with app.app_context():
+            db.session.remove()
+            for engine in db.engines.values():
+                engine.dispose()
 
 
 @pytest.fixture(scope="function")
