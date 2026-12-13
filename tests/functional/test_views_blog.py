@@ -197,25 +197,10 @@ class TestEditor:
         assert b"Create blogpost" in response.get_data()
 
     @pytest.mark.usefixtures("authenticated_user")
-    def test_create_post_short_content(
-        self,
-        test_client: FlaskClient,
-        test_blogpost: dict[str, object],
-    ) -> None:
-        DATA: dict[str, str | object] = {
-            "title": "A new test title",
-            "tags": test_blogpost["tags"],
-            "content": "",
-            "published": test_blogpost["published"],
-        }
-        response = test_client.post("/blog/editor", data=DATA)
-        assert response.status_code == 200
-        assert b"Blogpost is too short!" in response.get_data()
-        assert b"Create blogpost" in response.get_data()
-
-    @pytest.mark.usefixtures("authenticated_user")
     def test_edit_post_no_exist(self, test_client: FlaskClient) -> None:
-        response = test_client.get("/blog/editor/1")
+        missing_id = 0
+        assert db.session.get(Blogpost, missing_id) is None
+        response = test_client.get(f"/blog/editor/{missing_id}")
         assert response.status_code == 302
         assert "/blog" in response.headers["Location"]
         response = test_client.get(response.headers["Location"])
@@ -265,12 +250,12 @@ class TestBlogpostValidation:
     """Exercise form policy through real requests, persistence, and rendering."""
 
     @pytest.fixture
-    def posts(self, test_client):
+    def posts(self, test_client, test_blogpost):
         """Own only these posts; the module-scoped database serves other tests."""
         posts = [
             Blogpost(
                 **dict(
-                    TEST_BLOGPOST,
+                    test_blogpost,
                     title=title,
                     slug=slugify(title),
                     published=published,
