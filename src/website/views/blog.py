@@ -1,6 +1,7 @@
 """Views for the /blog url."""
 
 from collections.abc import Sequence
+from typing import TypedDict
 
 from flask import (
     Blueprint,
@@ -22,11 +23,23 @@ from app.database.models import Blogpost
 blog = Blueprint("blog", __name__, url_prefix="/blog")
 
 
-def _validated_post_form(blogpost=None):
+class _BlogpostFormFields(TypedDict):
+    title: str
+    slug: str
+    tags: str
+    content: str
+    published: bool
+
+
+def _validated_post_form(
+    blogpost: Blogpost | None = None,
+) -> _BlogpostFormFields | None:
     """Return normalized fields, or flash a validation error and return None."""
     title = request.form.get("title", "")
     slug = slugify(title)
-    slug_exists = Blogpost.query.filter_by(slug=slug).first()
+    slug_exists: Blogpost | None = db.session.scalar(
+        select(Blogpost).where(Blogpost.slug == slug)
+    )
 
     if not title:
         flash("Title is too short!", category="error")
@@ -75,7 +88,12 @@ def create_post():
     if request.method == "POST":
         fields = _validated_post_form()
         if fields is not None:
-            new_post = Blogpost(**fields)
+            new_post = Blogpost()
+            new_post.title = fields["title"]
+            new_post.slug = fields["slug"]
+            new_post.tags = fields["tags"]
+            new_post.content = fields["content"]
+            new_post.published = fields["published"]
             db.session.add(new_post)
             db.session.commit()
             flash("Blogpost created!", category="success")
