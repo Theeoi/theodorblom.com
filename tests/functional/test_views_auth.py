@@ -79,7 +79,9 @@ class TestCreateUser:
         assert response.status_code == 302
         assert "/auth/login" in response.headers["Location"]
 
-    def test_username_is_escaped(self, test_client, authenticated_user):
+    def test_username_is_escaped(
+        self, test_client: FlaskClient, authenticated_user: User
+    ) -> None:
         """User-controlled names stay text in headings and confirmation attributes."""
         authenticated_user.username = "<b title=\"user\">Name & 'quotes'</b>"
         db.session.commit()
@@ -92,7 +94,7 @@ class TestCreateUser:
             f"hx-confirm=\"Are you sure you want to delete user '{username}'?\""
             in response.text
         )
-        assert authenticated_user.username not in response.text
+        assert str(authenticated_user.username) not in response.text
 
     @pytest.mark.usefixtures("authenticated_user")
     def test_create_user_success(self, test_client: FlaskClient) -> None:
