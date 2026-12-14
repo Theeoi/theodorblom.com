@@ -52,15 +52,17 @@ def create_app(
         static_folder=STATIC_FOLDER,
     )
 
-    # Flask's default selector does not recognize our compound HTML extension.
-    app.jinja_env.autoescape = select_autoescape(
-        ("html", "htm", "xml", "xhtml", "svg", "html.jinja")
-    )
     app.wsgi_app = ProxyFix(
         app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1
     )
 
     load_configs(app, test_config, mode)
+
+    # Flask's default selector does not recognize our compound HTML extension.
+    app.jinja_env.autoescape = select_autoescape(
+        ("html", "htm", "xml", "xhtml", "svg", "html.jinja")
+    )
+
     init_db(app)
     ext.init_app(app)
 
