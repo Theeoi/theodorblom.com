@@ -539,6 +539,7 @@ class TestBlogpostValidation:
             saved = db.session.get(Blogpost, post_id)
             assert saved is not None
             assert saved.tags is None
+
     @pytest.mark.usefixtures("authenticated_user")
     def test_existing_null_tags_render_draft_editors_without_writes(
         self, test_client: FlaskClient, posts: list[Blogpost]
