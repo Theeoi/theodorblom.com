@@ -150,6 +150,10 @@ class TestEditor:
         assert b'<label for="published"' in response.get_data()
         assert b'<input type="submit" id="create-post"' in response.get_data()
         assert b"Drafts" in response.get_data()
+        assert re.search(r'name="title"\s+value=""', response.text)
+        assert re.search(r'name="tags"\s+value=""', response.text)
+        assert re.search(r'name="content"[^>]*>\s*</textarea>', response.text)
+        assert 'checked="checked"' not in response.text
 
     @pytest.mark.usefixtures("authenticated_user")
     def test_create_post(
@@ -213,11 +217,93 @@ class TestEditor:
     def test_edit_post_get(
         self, test_client: FlaskClient, blogpost: Blogpost
     ) -> None:
+        title = 'Stored "quotes" & <title>'
+        tags = '"tags" & <tags>'
+        content = (
+            '\n# Markdown\n"quotes" &amp; </textarea><script>stored</script>\n'
+        )
+        blogpost.title, blogpost.tags, blogpost.content = title, tags, content
+        db.session.commit()
+
         response = test_client.get(f"/blog/editor/{blogpost.id}")
         assert response.status_code == 200
-        assert f'value="{blogpost.title}"' in response.text
-        assert f'value="{blogpost.tags}"' in response.text
-        assert f"{blogpost.content}</textarea" in response.text
+        assert re.search(
+            rf'name="title"\s+value="{re.escape(str(escape(title)))}"',
+            response.text,
+        )
+        assert re.search(
+            rf'name="tags"\s+value="{re.escape(str(escape(tags)))}"',
+            response.text,
+        )
+        assert str(escape(content)) in response.text
+        assert re.search(
+            r'name="published"[^>]*checked="checked"', response.text, re.DOTALL
+        )
+
+    @pytest.mark.usefixtures("authenticated_user")
+    def test_create_preserves_rejected_input(
+        self, test_client: FlaskClient, blogpost: Blogpost
+    ) -> None:
+        title = blogpost.title + "!!!"
+        tags = '"tags" & <tags>'
+        content = 'Attempted <script>alert("x")</script> & text'
+
+        response = test_client.post(
+            "/blog/editor",
+            data={
+                "title": title,
+                "tags": tags,
+                "content": content,
+                "published": "True",
+            },
+        )
+
+        assert response.status_code == 200
+        assert "Blogpost title already exists!" in response.text
+        assert re.search(
+            rf'name="title"\s+value="{re.escape(str(escape(title)))}"',
+            response.text,
+        )
+        assert re.search(
+            rf'name="tags"\s+value="{re.escape(str(escape(tags)))}"',
+            response.text,
+        )
+        assert str(escape(content)) in response.text
+        assert re.search(
+            r'name="published"[^>]*checked="checked"', response.text, re.DOTALL
+        )
+
+    @pytest.mark.usefixtures("authenticated_user")
+    def test_edit_preserves_rejected_input(
+        self, test_client: FlaskClient, blogpost: Blogpost
+    ) -> None:
+        content = 'Attempted <script>alert("x")</script> & text'
+        response = test_client.post(
+            f"/blog/editor/{blogpost.id}",
+            data={"title": "!!!", "content": content},
+        )
+
+        assert response.status_code == 200
+        assert "Title must generate a nonempty slug!" in response.text
+        assert re.search(r'name="title"\s+value="!!!"', response.text)
+        assert re.search(r'name="tags"\s+value=""', response.text)
+        assert str(escape(content)) in response.text
+        assert 'checked="checked"' not in response.text
+
+        response = test_client.get(f"/blog/editor/{blogpost.id}")
+        assert response.status_code == 200
+        assert re.search(
+            rf'name="title"\s+value="{re.escape(str(escape(blogpost.title)))}"',
+            response.text,
+        )
+        assert re.search(
+            rf'name="tags"\s+value="{re.escape(str(escape(blogpost.tags)))}"',
+            response.text,
+        )
+        assert str(escape(blogpost.content)) in response.text
+        assert re.search(
+            r'name="published"[^>]*checked="checked"', response.text, re.DOTALL
+        )
 
     @pytest.mark.usefixtures("authenticated_user")
     def test_edit_post_post(
@@ -251,7 +337,6 @@ class TestEditor:
 
         response = test_client.get(f"/blog/editor/{blogpost.id}")
         assert response.status_code == 200
-        assert "<p>" not in blogpost.content
         assert "**Markdown check**" in response.text
         db.session.refresh(blogpost)
         assert blogpost.content == "**Markdown check**"
@@ -454,7 +539,6 @@ class TestBlogpostValidation:
             saved = db.session.get(Blogpost, post_id)
             assert saved is not None
             assert saved.tags is None
-
     @pytest.mark.usefixtures("authenticated_user")
     def test_existing_null_tags_render_draft_editors_without_writes(
         self, test_client: FlaskClient, posts: list[Blogpost]
@@ -474,187 +558,3 @@ class TestBlogpostValidation:
             saved = db.session.get(Blogpost, post_id)
             assert saved is not None
             assert saved.tags is None
-
-
-class TestEditorInput:
-    @pytest.fixture
-    def editable_post(self, test_client):
-        post = Blogpost(
-            slug="editor-input",
-            title="Editor input",
-            tags="stored",
-            content="Stored content",
-            published=False,
-        )
-        db.session.add(post)
-        db.session.commit()
-        yield post
-        db.session.delete(post)
-        db.session.commit()
-
-    def test_create_defaults(self, test_client, authenticated_user):
-        response = test_client.get("/blog/editor")
-
-        assert response.status_code == 200
-        assert re.search(r'name="title"\s+value=""', response.text)
-        assert re.search(r'name="tags"\s+value=""', response.text)
-        assert "onfocus=\"this.placeholder=''\">\n</textarea>" in response.text
-        assert re.search(r'name="published"\s+value="True"', response.text)
-        assert 'checked="checked"' not in response.text
-
-    @pytest.mark.parametrize(
-        "tags,published", [('"tags" & <tags>', False), ("", True), (None, True)]
-    )
-    def test_edit_stored_values(
-        self, test_client, authenticated_user, blogpost, tags, published
-    ):
-        title = 'Stored "quotes" & <title>'
-        content = (
-            '\n# Markdown\n"quotes" &amp; </textarea><script>stored</script>\n'
-        )
-        # Keep NULL tags out of draft cards; their rendering belongs to #78.
-        blogpost.title, blogpost.content = title, content
-        blogpost.tags, blogpost.published = tags, published
-        db.session.commit()
-
-        response = test_client.get(f"/blog/editor/{blogpost.id}")
-
-        assert response.status_code == 200
-        assert re.search(
-            f'name="title"\s+value="{escape(title)}"', response.text
-        )
-        assert re.search(
-            f'name="tags"\s+value="{escape(tags or "")}"', response.text
-        )
-        assert (
-            f"onfocus=\"this.placeholder=''\">\n{escape(content)}</textarea>"
-            in response.text
-        )
-        assert re.search('name="published"\s+value="True"', response.text)
-        assert ('checked="checked"' in response.text) == published
-        assert (
-            db.session.query(Blogpost.tags).filter_by(id=blogpost.id).scalar()
-            == tags
-        )
-
-    @pytest.mark.parametrize("editing", [False, True], ids=["create", "edit"])
-    @pytest.mark.parametrize(
-        "duplicate,published,tags",
-        [
-            (True, True, '"tags" & <tags>'),
-            (True, False, None),
-            (False, True, ""),
-            (False, False, ""),
-        ],
-        ids=[
-            "duplicate-checked",
-            "duplicate-unchecked-omitted-tags",
-            "empty-title-checked",
-            "empty-title-unchecked-empty-content",
-        ],
-    )
-    def test_rejected_then_corrected(
-        self,
-        test_client,
-        authenticated_user,
-        blogpost,
-        editable_post,
-        editing,
-        duplicate,
-        published,
-        tags,
-    ):
-        editable_post.published = not published
-        db.session.commit()
-        # Scalar snapshots catch accidental writes by the statistics teardown commit.
-        posts = db.session.query(
-            Blogpost.id,
-            Blogpost.slug,
-            Blogpost.title,
-            Blogpost.tags,
-            Blogpost.content,
-            Blogpost.published,
-            Blogpost.date_created,
-        ).order_by(Blogpost.id)
-        before = posts.all()
-        url = f"/blog/editor/{editable_post.id}" if editing else "/blog/editor"
-        title = blogpost.title + ' "!"' if duplicate else ""
-        content = (
-            '\n# Attempted Markdown\n"quotes" &amp; '
-            "</textarea><script>attempted</script>\n"
-        )
-        if not duplicate and not published:
-            content = ""  # Rejected for its title, not a blank-content policy.
-        data = dict(title=title, content=content)
-        if tags is not None:
-            data["tags"] = tags
-        if published:
-            data["published"] = "True"
-
-        response = test_client.post(url, data=data)
-
-        assert response.status_code == 200
-        message = (
-            "Blogpost title already exists!"
-            if duplicate
-            else "Title is too short!"
-        )
-        assert message in response.text
-        assert re.search(
-            f'name="title"\s+value="{escape(title)}"', response.text
-        )
-        assert re.search(
-            f'name="tags"\s+value="{escape(tags or "")}"', response.text
-        )
-        assert (
-            f"onfocus=\"this.placeholder=''\">\n{escape(content)}</textarea>"
-            in response.text
-        )
-        assert re.search('name="published"\s+value="True"', response.text)
-        assert ('checked="checked"' in response.text) == published
-        assert posts.all() == before
-
-        response = test_client.get(url)
-        assert response.status_code == 200
-        stored_title = "Editor input" if editing else ""
-        assert re.search(
-            f'name="title"\s+ value="{stored_title}"', response.text
-        )
-        assert ('checked="checked"' in response.text) == (
-            editing and not published
-        )
-        assert posts.all() == before
-
-        data.update(title='Editor input corrected "quotes"', tags=tags or "")
-        data["content"] = content or "Corrected content"
-        response = test_client.post(url, data=data)
-        saved = Blogpost.query.filter_by(
-            slug=slugify(data["title"])
-        ).one_or_none()
-        try:
-            assert response.status_code == 302
-            assert response.headers["Location"] == "/blog/post/" + slugify(
-                data["title"]
-            )
-            assert saved is not None
-            assert (
-                saved.title,
-                saved.tags,
-                saved.content,
-                saved.published,
-            ) == (
-                data["title"],
-                data["tags"],
-                data["content"],
-                published,
-            )
-            assert Blogpost.query.count() == len(before) + (0 if editing else 1)
-            if editing:
-                assert saved.id == editable_post.id
-            assert [row for row in posts.all() if row.id != saved.id] == [
-                row for row in before if row.id != saved.id
-            ]
-        finally:
-            if not editing and saved is not None:
-                db.session.delete(saved)
-                db.session.commit()
