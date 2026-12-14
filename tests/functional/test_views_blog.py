@@ -12,6 +12,15 @@ from app.database import db
 from app.database.models import Blogpost
 
 
+def assert_editor_content(html: str, expected: str) -> None:
+    assert f">\n{escape(expected)}</textarea>" in html
+
+
+def assert_publish_checked(html: str, expected: bool) -> None:
+    publish_input = html.split('name="published"', 1)[1].split(">", 1)[0]
+    assert ("checked" in publish_input) == expected
+
+
 class TestIndex:
     def test_blog(self, test_client: FlaskClient) -> None:
         response = test_client.get("/blog", follow_redirects=True)
@@ -152,8 +161,8 @@ class TestEditor:
         assert b"Drafts" in response.get_data()
         assert re.search(r'name="title"\s+value=""', response.text)
         assert re.search(r'name="tags"\s+value=""', response.text)
-        assert re.search(r'name="content"[^>]*>\s*</textarea>', response.text)
-        assert 'checked="checked"' not in response.text
+        assert_editor_content(response.text, "")
+        assert_publish_checked(response.text, False)
 
     @pytest.mark.usefixtures("authenticated_user")
     def test_create_post(
@@ -235,10 +244,8 @@ class TestEditor:
             rf'name="tags"\s+value="{re.escape(str(escape(tags)))}"',
             response.text,
         )
-        assert str(escape(content)) in response.text
-        assert re.search(
-            r'name="published"[^>]*checked="checked"', response.text, re.DOTALL
-        )
+        assert_editor_content(response.text, content)
+        assert_publish_checked(response.text, True)
 
     @pytest.mark.usefixtures("authenticated_user")
     def test_create_preserves_rejected_input(
@@ -268,10 +275,8 @@ class TestEditor:
             rf'name="tags"\s+value="{re.escape(str(escape(tags)))}"',
             response.text,
         )
-        assert str(escape(content)) in response.text
-        assert re.search(
-            r'name="published"[^>]*checked="checked"', response.text, re.DOTALL
-        )
+        assert_editor_content(response.text, content)
+        assert_publish_checked(response.text, True)
 
     @pytest.mark.usefixtures("authenticated_user")
     def test_edit_preserves_rejected_input(
@@ -287,8 +292,8 @@ class TestEditor:
         assert "Title must generate a nonempty slug!" in response.text
         assert re.search(r'name="title"\s+value="!!!"', response.text)
         assert re.search(r'name="tags"\s+value=""', response.text)
-        assert str(escape(content)) in response.text
-        assert 'checked="checked"' not in response.text
+        assert_editor_content(response.text, content)
+        assert_publish_checked(response.text, False)
 
         response = test_client.get(f"/blog/editor/{blogpost.id}")
         assert response.status_code == 200
@@ -300,10 +305,8 @@ class TestEditor:
             rf'name="tags"\s+value="{re.escape(str(escape(blogpost.tags)))}"',
             response.text,
         )
-        assert str(escape(blogpost.content)) in response.text
-        assert re.search(
-            r'name="published"[^>]*checked="checked"', response.text, re.DOTALL
-        )
+        assert_editor_content(response.text, blogpost.content)
+        assert_publish_checked(response.text, True)
 
     @pytest.mark.usefixtures("authenticated_user")
     def test_edit_post_post(
