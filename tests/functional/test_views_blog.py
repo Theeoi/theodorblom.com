@@ -4,11 +4,21 @@ from datetime import timedelta
 
 import pytest
 from flask.testing import FlaskClient
+from markupsafe import escape
 from slugify import slugify
 from sqlalchemy import delete, select
 
 from app.database import db
 from app.database.models import Blogpost
+
+
+def assert_editor_content(html: str, expected: str) -> None:
+    assert f">\n{escape(expected)}</textarea>" in html
+
+
+def assert_publish_checked(html: str, expected: bool) -> None:
+    publish_input = html.split('name="published"', 1)[1].split(">", 1)[0]
+    assert ("checked" in publish_input) == expected
 
 
 class TestIndex:
@@ -149,6 +159,10 @@ class TestEditor:
         assert b'<label for="published"' in response.get_data()
         assert b'<input type="submit" id="create-post"' in response.get_data()
         assert b"Drafts" in response.get_data()
+        assert re.search(r'name="title"\s+value=""', response.text)
+        assert re.search(r'name="tags"\s+value=""', response.text)
+        assert_editor_content(response.text, "")
+        assert_publish_checked(response.text, False)
 
     @pytest.mark.usefixtures("authenticated_user")
     def test_create_post(
@@ -212,11 +226,87 @@ class TestEditor:
     def test_edit_post_get(
         self, test_client: FlaskClient, blogpost: Blogpost
     ) -> None:
+        title = 'Stored "quotes" & <title>'
+        tags = '"tags" & <tags>'
+        content = (
+            '\n# Markdown\n"quotes" &amp; </textarea><script>stored</script>\n'
+        )
+        blogpost.title, blogpost.tags, blogpost.content = title, tags, content
+        db.session.commit()
+
         response = test_client.get(f"/blog/editor/{blogpost.id}")
         assert response.status_code == 200
-        assert f'value="{blogpost.title}"' in response.text
-        assert f'value="{blogpost.tags}"' in response.text
-        assert f"{blogpost.content}</textarea" in response.text
+        assert re.search(
+            rf'name="title"\s+value="{re.escape(str(escape(title)))}"',
+            response.text,
+        )
+        assert re.search(
+            rf'name="tags"\s+value="{re.escape(str(escape(tags)))}"',
+            response.text,
+        )
+        assert_editor_content(response.text, content)
+        assert_publish_checked(response.text, True)
+
+    @pytest.mark.usefixtures("authenticated_user")
+    def test_create_preserves_rejected_input(
+        self, test_client: FlaskClient, blogpost: Blogpost
+    ) -> None:
+        title = blogpost.title + "!!!"
+        tags = '"tags" & <tags>'
+        content = 'Attempted <script>alert("x")</script> & text'
+
+        response = test_client.post(
+            "/blog/editor",
+            data={
+                "title": title,
+                "tags": tags,
+                "content": content,
+                "published": "True",
+            },
+        )
+
+        assert response.status_code == 200
+        assert "Blogpost title already exists!" in response.text
+        assert re.search(
+            rf'name="title"\s+value="{re.escape(str(escape(title)))}"',
+            response.text,
+        )
+        assert re.search(
+            rf'name="tags"\s+value="{re.escape(str(escape(tags)))}"',
+            response.text,
+        )
+        assert_editor_content(response.text, content)
+        assert_publish_checked(response.text, True)
+
+    @pytest.mark.usefixtures("authenticated_user")
+    def test_edit_preserves_rejected_input(
+        self, test_client: FlaskClient, blogpost: Blogpost
+    ) -> None:
+        content = 'Attempted <script>alert("x")</script> & text'
+        response = test_client.post(
+            f"/blog/editor/{blogpost.id}",
+            data={"title": "!!!", "content": content},
+        )
+
+        assert response.status_code == 200
+        assert "Title must generate a nonempty slug!" in response.text
+        assert re.search(r'name="title"\s+value="!!!"', response.text)
+        assert re.search(r'name="tags"\s+value=""', response.text)
+        assert_editor_content(response.text, content)
+        assert_publish_checked(response.text, False)
+
+        response = test_client.get(f"/blog/editor/{blogpost.id}")
+        assert response.status_code == 200
+        assert re.search(
+            rf'name="title"\s+value="{re.escape(str(escape(blogpost.title)))}"',
+            response.text,
+        )
+        assert re.search(
+            rf'name="tags"\s+value="{re.escape(str(escape(blogpost.tags)))}"',
+            response.text,
+        )
+        assert_editor_content(response.text, blogpost.content)
+        assert_publish_checked(response.text, True)
 
     @pytest.mark.usefixtures("authenticated_user")
     def test_edit_post_post(
