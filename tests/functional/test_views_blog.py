@@ -68,6 +68,18 @@ class TestIndex:
 
 
 class TestPost:
+    @pytest.mark.parametrize("url", ["/blog/", "/blog/post/{slug}"])
+    def test_post_metadata_is_escaped(self, test_client, blogpost, url):
+        blogpost.title = "<b title=\"title\">Title & 'quotes'</b>"
+        blogpost.tags = "<i title=\"tag\">Tag & 'quotes'</i>"
+        db.session.commit()
+
+        response = test_client.get(url.format(slug=blogpost.slug))
+        assert response.status_code == 200
+        for value in (blogpost.title, blogpost.tags):
+            assert str(escape(value)) in response.text
+            assert value not in response.text
+
     def test_post(self, test_client: FlaskClient, blogpost: Blogpost) -> None:
         response = test_client.get(f"/blog/post/{blogpost.slug}")
         assert response.status_code == 200

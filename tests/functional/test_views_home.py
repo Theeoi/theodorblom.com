@@ -1,11 +1,13 @@
-from datetime import datetime
+from datetime import datetime, timedelta
+from urllib.parse import quote
 
 import pytest
 from flask.testing import FlaskClient
+from markupsafe import escape
 from sqlalchemy import delete
 
 from app.database import db
-from app.database.models import Blogpost
+from app.database.models import Blogpost, Request
 
 
 def test_robots(test_client: FlaskClient):
@@ -130,6 +132,33 @@ class TestIndex:
 
 
 class TestStats:
+    def test_logged_path_is_escaped(self, test_client, request):
+        """A visitor's logged URL must display as text when an admin reads stats."""
+        path = "/escaping-regression/<b title=\"quotes & 'apostrophes'\">marker</b>"
+        try:
+            response = test_client.get(quote(path, safe="/"))
+            assert response.status_code == 404
+            logged_request = Request.query.filter_by(path=path).first()
+            assert logged_request is not None
+
+            date = logged_request.date.date()
+
+            # Authenticate only after the anonymous request has been recorded.
+            request.getfixturevalue("authenticated_user")
+            response = test_client.get(
+                "/stats",
+                query_string={
+                    "start": (date - timedelta(days=1)).isoformat(),
+                    "end": (date + timedelta(days=1)).isoformat(),
+                },
+            )
+            assert response.status_code == 200
+            assert f"<td>{escape(path)}</td>" in response.text
+            assert path not in response.text
+        finally:
+            Request.query.filter_by(path=path).delete()
+            db.session.commit()
+
     def test_stats_redirect(self, test_client: FlaskClient):
         response = test_client.get("/stats")
         assert response.status_code == 302

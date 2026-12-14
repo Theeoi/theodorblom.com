@@ -273,3 +273,15 @@ def test_default_instance_path_is_repository_root(
     expected = Path(__file__).resolve().parents[2] / "instance"
     app = cast(Flask, loader.call_args.args[0])
     assert Path(app.instance_path) == expected
+
+
+def test_template_auto_reload_respects_instance_config(
+    instance: Path,
+    register_app_cleanup: Callable[..., None],
+) -> None:
+    _ = instance.write_text("TEMPLATES_AUTO_RELOAD = True\n")
+
+    app = create_app(mode="development")
+    register_app_cleanup(app)
+
+    assert app.jinja_env.auto_reload is True
