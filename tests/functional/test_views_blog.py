@@ -326,14 +326,10 @@ class TestBlogpostValidation:
     ) -> None:
         """Rejected titles must neither insert posts nor mutate any saved fields."""
         url = f"/blog/editor/{posts[0].id}" if editing else "/blog/editor"
-        submitted = {
-            "title": "Validation new" if title is None else title,
-            "tags": "changed,tags",
-            "content": "Changed",
-        }
-        if title is None:
-            del submitted["title"]
-        data = {key: value for key, value in submitted.items()}
+
+        data = {"tags": "changed,tags", "content": "Changed"}
+        if title is not None:
+            data["title"] = title
 
         def snapshot():
             # Scalar rows avoid shared ORM objects masking teardown-time commits.
