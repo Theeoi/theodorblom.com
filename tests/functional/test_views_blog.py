@@ -621,14 +621,17 @@ class TestPostAccess:
             db.session.delete(post)
             db.session.commit()
 
-    @pytest.mark.usefixtures("authenticated_user")
     def test_unpublishing_blocks_the_old_public_url(
-        self, test_client: FlaskClient, blogpost: Blogpost
+        self,
+        test_client: FlaskClient,
+        blogpost: Blogpost,
+        request: pytest.FixtureRequest,
     ) -> None:
         """Unpublishing revokes public access even when the slug is already known."""
         url = f"/blog/post/{blogpost.slug}"
         assert test_client.get(url).status_code == 200
 
+        request.getfixturevalue("authenticated_user")
         data = {
             "title": blogpost.title,
             "tags": blogpost.tags or "",
