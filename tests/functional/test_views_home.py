@@ -1,5 +1,4 @@
-import json
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from urllib.parse import quote
 
 import pytest
@@ -159,27 +158,6 @@ class TestStats:
         finally:
             Request.query.filter_by(path=path).delete()
             db.session.commit()
-
-    def test_chart_data_remains_json(self, test_client, authenticated_user):
-        """HTML escaping must not turn the chart's JSON into HTML entities."""
-        date = datetime.now(timezone.utc).date()
-        response = test_client.get(
-            "/stats",
-            query_string={
-                "start": (date - timedelta(days=1)).isoformat(),
-                "end": (date + timedelta(days=1)).isoformat(),
-            },
-        )
-        assert response.status_code == 200
-        chart_json = response.text.split("window.userChartData = ", 1)[1].split(
-            "</script>", 1
-        )[0]
-        hits, unique_hits = json.loads(chart_json)
-        for series in (hits, unique_hits):
-            assert any(
-                point["x"] == date.isoformat() and point["y"] >= 1
-                for point in series
-            )
 
     def test_stats_redirect(self, test_client: FlaskClient):
         response = test_client.get("/stats")

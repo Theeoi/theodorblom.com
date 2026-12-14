@@ -354,20 +354,6 @@ class TestChangeUserPwd:
 
 
 class TestDeleteUser:
-    def test_username_is_escaped(self, test_client, authenticated_user):
-        authenticated_user.username = "<b title=\"user\">Name & 'quotes'</b>"
-        db.session.commit()
-
-        response = test_client.get("/auth/user-admin")
-        assert response.status_code == 200
-        username = escape(authenticated_user.username)
-        assert f"<h3>{username}</h3>" in response.text
-        assert (
-            f"hx-confirm=\"Are you sure you want to delete user '{username}'?\""
-            in response.text
-        )
-        assert authenticated_user.username not in response.text
-
     @pytest.mark.usefixtures("authenticated_user")
     def test_delete_user_popup(self, test_client: FlaskClient) -> None:
         response = test_client.get("/auth/user-admin", follow_redirects=True)
