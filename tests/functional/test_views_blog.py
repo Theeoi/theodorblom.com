@@ -69,7 +69,9 @@ class TestIndex:
 
 class TestPost:
     @pytest.mark.parametrize("url", ["/blog/", "/blog/post/{slug}"])
-    def test_post_metadata_is_escaped(self, test_client, blogpost, url):
+    def test_post_metadata_is_escaped(
+        self, test_client: FlaskClient, blogpost: Blogpost, url: str
+    ) -> None:
         blogpost.title = "<b title=\"title\">Title & 'quotes'</b>"
         blogpost.tags = "<i title=\"tag\">Tag & 'quotes'</i>"
         db.session.commit()
@@ -78,7 +80,7 @@ class TestPost:
         assert response.status_code == 200
         for value in (blogpost.title, blogpost.tags):
             assert str(escape(value)) in response.text
-            assert value not in response.text
+            assert str(value) not in response.text
 
     def test_post(self, test_client: FlaskClient, blogpost: Blogpost) -> None:
         response = test_client.get(f"/blog/post/{blogpost.slug}")
@@ -157,7 +159,7 @@ class TestEditor:
         assert "/auth/login" in response.headers["Location"]
 
     @pytest.mark.usefixtures("authenticated_user")
-    def test_editor_page(self, test_client: FlaskClient):
+    def test_editor_page(self, test_client: FlaskClient) -> None:
         response = test_client.get("/blog/editor")
         print(response.text)
         assert response.status_code == 200
@@ -178,7 +180,7 @@ class TestEditor:
         self,
         test_client: FlaskClient,
         test_blogpost: dict[str, object],
-    ):
+    ) -> None:
         slug = slugify(str(test_blogpost["title"]))
         response = test_client.post("/blog/editor", data=test_blogpost)
         assert response.status_code == 302
@@ -196,7 +198,7 @@ class TestEditor:
         self,
         test_client: FlaskClient,
         test_blogpost: dict[str, object],
-    ):
+    ) -> None:
         response = test_client.post("/blog/editor", data=test_blogpost)
         assert response.status_code == 200
         assert b"Blogpost title already exists!" in response.get_data()
@@ -577,8 +579,8 @@ class TestPostAccess:
     """Exercise publication rules through requests, auth, the DB, and templates."""
 
     def test_null_publication_returns_same_404_as_missing(
-        self, test_client, blogpost
-    ):
+        self, test_client: FlaskClient, blogpost: Blogpost
+    ) -> None:
         blogpost.published = None
         db.session.commit()
 
@@ -587,15 +589,18 @@ class TestPostAccess:
 
         assert response.status_code == missing.status_code == 404
         assert "Location" not in response.headers
-        assert response.data == missing.data
+        assert response.get_data() == missing.get_data()
 
+    @pytest.mark.usefixtures("authenticated_user")
     def test_new_draft_can_be_previewed_but_not_opened_anonymously(
-        self, test_client, authenticated_user, test_blogpost
-    ):
+        self,
+        test_client: FlaskClient,
+        test_blogpost: dict[str, object],
+    ) -> None:
         data = test_blogpost.copy()
         data["title"] = "Private post title sentinel"
         data["content"] = "**Private post body sentinel**"
-        data.pop("published")
+        _ = data.pop("published")
         slug = slugify(data["title"])
         response = test_client.post("/blog/editor", data=data)
         assert response.status_code == 302
@@ -609,16 +614,17 @@ class TestPostAccess:
             assert preview.status_code == 200
             assert "<strong>Private post body sentinel</strong>" in preview.text
 
-            test_client.get("/auth/logout")
+            _ = test_client.get("/auth/logout")
             response = test_client.get(url)
             assert response.status_code == 404
         finally:
             db.session.delete(post)
             db.session.commit()
 
+    @pytest.mark.usefixtures("authenticated_user")
     def test_unpublishing_blocks_the_old_public_url(
-        self, test_client, authenticated_user, blogpost
-    ):
+        self, test_client: FlaskClient, blogpost: Blogpost
+    ) -> None:
         """Unpublishing revokes public access even when the slug is already known."""
         url = f"/blog/post/{blogpost.slug}"
         assert test_client.get(url).status_code == 200
@@ -628,13 +634,11 @@ class TestPostAccess:
             "tags": blogpost.tags or "",
             "content": blogpost.content or "",
         }
-        response = test_client.post(
-            f"/blog/editor/{blogpost.id}", data=data
-        )
+        response = test_client.post(f"/blog/editor/{blogpost.id}", data=data)
         assert response.status_code == 302
-        assert response.headers["Location"].endswith(blogpost.slug)
+        assert response.headers["Location"] == url
         assert blogpost.published is False
 
-        test_client.get("/auth/logout")
+        _ = test_client.get("/auth/logout")
         response = test_client.get(url)
         assert response.status_code == 404

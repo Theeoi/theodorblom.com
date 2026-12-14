@@ -1,7 +1,7 @@
 """Views for the /blog url."""
 
 from collections.abc import Sequence
-from typing import TypedDict
+from typing import TypedDict, cast
 
 from flask import (
     Blueprint,
@@ -219,7 +219,7 @@ def post(slug: str):
     )
 
     if not blogpost or (
-        not blogpost.published and not current_user.is_authenticated
+        not blogpost.published and not cast(bool, current_user.is_authenticated)
     ):
         abort(404)
 

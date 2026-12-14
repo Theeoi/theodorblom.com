@@ -4,51 +4,51 @@ from urllib.parse import quote
 import pytest
 from flask.testing import FlaskClient
 from markupsafe import escape
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 
 from app.database import db
 from app.database.models import Blogpost, Request
 
 
-def test_robots(test_client: FlaskClient):
+def test_robots(test_client: FlaskClient) -> None:
     with test_client.get("/robots.txt") as response:
         assert response.status_code == 200
 
 
-def test_sitemap(test_client: FlaskClient):
+def test_sitemap(test_client: FlaskClient) -> None:
     response = test_client.get("/sitemap.xml")
     assert response.status_code == 200
 
 
 class TestBase:
-    def test_header(self, test_client: FlaskClient):
+    def test_header(self, test_client: FlaskClient) -> None:
         response = test_client.get("/")
         assert response.status_code == 200
         assert b'<h1 id="typeit"' in response.get_data()
         assert b'<button class="nav-toggle"' in response.get_data()
         assert b'<nav class="nav"' in response.get_data()
 
-    def test_footer(self, test_client: FlaskClient):
+    def test_footer(self, test_client: FlaskClient) -> None:
         response = test_client.get("/")
         assert response.status_code == 200
         assert b'<div id="made-with"' in response.get_data()
         assert b'<div id="copyright"' in response.get_data()
         assert b'<div id="login"' in response.get_data()
 
-    def test_footer_login(self, test_client: FlaskClient):
+    def test_footer_login(self, test_client: FlaskClient) -> None:
         response = test_client.get("/")
         assert response.status_code == 200
         assert b"href='/auth/login'>Login" in response.get_data()
 
     @pytest.mark.usefixtures("authenticated_user")
-    def test_footer_logout(self, test_client: FlaskClient):
+    def test_footer_logout(self, test_client: FlaskClient) -> None:
         response = test_client.get("/")
         assert response.status_code == 200
         assert b"href='/auth/logout'>Logout" in response.get_data()
 
 
 class TestIndex:
-    def test_index(self, test_client: FlaskClient):
+    def test_index(self, test_client: FlaskClient) -> None:
         response = test_client.get("/")
         assert response.status_code == 200
         assert b"/img/landing.jpg" in response.get_data()
@@ -126,22 +126,27 @@ class TestIndex:
         assert f"<h1>{title}</h1>" in response.text
         assert '<nav class="nav"' in response.text
 
-    def test_index_post(self, test_client: FlaskClient):
+    def test_index_post(self, test_client: FlaskClient) -> None:
         response = test_client.post("/")
         assert response.status_code == 405
 
 
 class TestStats:
-    def test_logged_path_is_escaped(self, test_client, request):
+    def test_logged_path_is_escaped(
+        self, test_client: FlaskClient, request: pytest.FixtureRequest
+    ) -> None:
         """A visitor's logged URL must display as text when an admin reads stats."""
         path = "/escaping-regression/<b title=\"quotes & 'apostrophes'\">marker</b>"
         try:
             response = test_client.get(quote(path, safe="/"))
             assert response.status_code == 404
-            logged_request = Request.query.filter_by(path=path).first()
+            logged_request = db.session.scalar(
+                select(Request).where(Request.path == path)
+            )
             assert logged_request is not None
-
-            date = logged_request.date.date()
+            timestamp = logged_request.date
+            assert timestamp is not None
+            date = timestamp.date()
 
             # Authenticate only after the anonymous request has been recorded.
             request.getfixturevalue("authenticated_user")
@@ -156,16 +161,16 @@ class TestStats:
             assert f"<td>{escape(path)}</td>" in response.text
             assert path not in response.text
         finally:
-            Request.query.filter_by(path=path).delete()
+            _ = Request.query.filter_by(path=path).delete()
             db.session.commit()
 
-    def test_stats_redirect(self, test_client: FlaskClient):
+    def test_stats_redirect(self, test_client: FlaskClient) -> None:
         response = test_client.get("/stats")
         assert response.status_code == 302
         assert "/auth/login" in response.headers["Location"]
 
     @pytest.mark.usefixtures("authenticated_user")
-    def test_stats(self, test_client: FlaskClient):
+    def test_stats(self, test_client: FlaskClient) -> None:
         response = test_client.get("/stats")
         assert response.status_code == 200
         assert b"Stats" in response.get_data()
@@ -176,7 +181,7 @@ class TestStats:
         assert b"<table>" in response.get_data()
 
     @pytest.mark.usefixtures("authenticated_user")
-    def test_stats_with_data(self, test_client: FlaskClient):
+    def test_stats_with_data(self, test_client: FlaskClient) -> None:
         DATA = {"start": "2023-01-01", "end": "2023-01-14"}
         response = test_client.get("/stats", query_string=DATA)
         assert response.status_code == 200
