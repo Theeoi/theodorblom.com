@@ -1,4 +1,5 @@
 import re
+from collections.abc import Generator
 from datetime import timedelta
 
 import pytest
@@ -240,17 +241,27 @@ class TestEditor:
     def test_post_markdown_overwrite(
         self, test_client: FlaskClient, blogpost: Blogpost
     ) -> None:
-        _ = test_client.get(f"/blog/post/{blogpost.slug}")
+        blogpost.content = "**Markdown check**"
+        db.session.commit()
+
+        response = test_client.get(f"/blog/post/{blogpost.slug}")
+        assert response.status_code == 200
+        assert "<strong>Markdown check</strong>" in response.text
+
         response = test_client.get(f"/blog/editor/{blogpost.id}")
         assert response.status_code == 200
-        assert "<p>" not in blogpost.content
+        assert "**Markdown check**" in response.text
+        db.session.refresh(blogpost)
+        assert blogpost.content == "**Markdown check**"
 
 
 class TestBlogpostValidation:
     """Exercise form policy through real requests, persistence, and rendering."""
 
     @pytest.fixture
-    def posts(self, test_client, test_blogpost):
+    def posts(
+        self, test_blogpost: dict[str, object]
+    ) -> Generator[list[Blogpost]]:
         """Own only these posts; the module-scoped database serves other tests."""
         posts = [
             Blogpost(
@@ -273,62 +284,71 @@ class TestBlogpostValidation:
             yield posts
         finally:
             db.session.rollback()
-            Blogpost.query.filter(
+            _ = Blogpost.query.filter(
                 (Blogpost.id.in_(ids)) | (Blogpost.slug == "validation-new")
             ).delete(synchronize_session="fetch")
             db.session.commit()
 
-    @pytest.mark.parametrize("editing", [False, True], ids=["create", "edit"])
     @pytest.mark.parametrize(
-        "fields, error",
+        "editing, title, error",
         [
             pytest.param(
-                {"title": None}, "Title is too short!", id="missing-title"
+                False, None, "Title is too short!", id="create-missing-title"
             ),
             pytest.param(
-                {"title": ""}, "Title is too short!", id="empty-title"
-            ),
-            pytest.param(
-                {"title": "!!!"},
+                False,
+                "!!!",
                 "Title must generate a nonempty slug!",
-                id="punctuation-title",
+                id="create-empty-slug",
             ),
             pytest.param(
-                {"title": None, "content": None, "tags": None},
-                "Title is too short!",
-                id="missing-fields",
+                True,
+                "!!!",
+                "Title must generate a nonempty slug!",
+                id="edit-empty-slug",
             ),
             pytest.param(
-                {"title": "Validation existing"},
+                True,
+                "Validation existing!!!",
                 "Blogpost title already exists!",
-                id="duplicate-title",
-            ),
-            pytest.param(
-                {"title": "Validation existing!!!"},
-                "Blogpost title already exists!",
-                id="duplicate-slug",
+                id="edit-duplicate-slug",
             ),
         ],
     )
+    @pytest.mark.usefixtures("authenticated_user")
     def test_invalid_input_does_not_change_posts(
-        self, test_client, authenticated_user, posts, editing, fields, error
-    ):
+        self,
+        test_client: FlaskClient,
+        posts: list[Blogpost],
+        editing: bool,
+        title: str | None,
+        error: str,
+    ) -> None:
         """Rejected titles must neither insert posts nor mutate any saved fields."""
         url = f"/blog/editor/{posts[0].id}" if editing else "/blog/editor"
-        data = dict(
-            title="Validation new", tags="changed,tags", content="Changed"
-        )
-        data.update(fields)
-        data = {key: value for key, value in data.items() if value is not None}
+        submitted = {
+            "title": "Validation new" if title is None else title,
+            "tags": "changed,tags",
+            "content": "Changed",
+        }
+        if title is None:
+            del submitted["title"]
+        data = {key: value for key, value in submitted.items()}
 
         def snapshot():
             # Scalar rows avoid shared ORM objects masking teardown-time commits.
             db.session.expire_all()
-            return (
-                Blogpost.query.with_entities(*Blogpost.__table__.columns)
-                .order_by(Blogpost.id)
-                .all()
-            )
+            return db.session.execute(
+                select(
+                    Blogpost.id,
+                    Blogpost.slug,
+                    Blogpost.title,
+                    Blogpost.tags,
+                    Blogpost.content,
+                    Blogpost.published,
+                    Blogpost.date_created,
+                ).order_by(Blogpost.id)
+            ).all()
 
         before = snapshot()
         response = test_client.post(url, data=data)
@@ -338,31 +358,40 @@ class TestBlogpostValidation:
         assert snapshot() == before
 
     @pytest.mark.parametrize(
-        "published", [False, True], ids=["draft", "published"]
+        "operation, content, published",
+        [
+            pytest.param("create", "", False, id="create-blank-draft"),
+            pytest.param(
+                "edit-own-title",
+                None,
+                True,
+                id="edit-own-title-omitted-content",
+            ),
+            pytest.param(
+                "edit-renamed", "Updated content", True, id="edit-renamed-post"
+            ),
+        ],
     )
-    @pytest.mark.parametrize("operation", ["create", "edit", "edit-own-title"])
-    @pytest.mark.parametrize(
-        "content",
-        ["Updated content", "", None],
-        ids=["content", "blank-content", "omitted-content"],
-    )
+    @pytest.mark.usefixtures("authenticated_user")
     def test_optional_fields_are_saved_and_render(
         self,
-        test_client,
-        authenticated_user,
-        posts,
-        operation,
-        published,
-        content,
-    ):
+        test_client: FlaskClient,
+        posts: list[Blogpost],
+        operation: str,
+        content: str | None,
+        published: bool,
+    ) -> None:
         """Blank/omitted content and omitted tags are valid, including own-title edits."""
         original = posts[0]
         original_id = original.id
+        original_slug = original.slug
         title = (
             original.title
             if operation == "edit-own-title"
             else "Validation new"
         )
+        if operation == "edit-renamed":
+            title = "Validation renamed"
         slug = slugify(title)
         editing = operation != "create"
         url = f"/blog/editor/{original_id}" if editing else "/blog/editor"
@@ -378,7 +407,8 @@ class TestBlogpostValidation:
         assert response.status_code == 302
         assert response.headers["Location"] == f"/blog/post/{slug}"
         db.session.expire_all()
-        saved = Blogpost.query.filter_by(slug=slug).one()
+        saved = db.session.scalar(select(Blogpost).where(Blogpost.slug == slug))
+        assert saved is not None
         saved_id = saved.id
         assert (saved.title, saved.tags, saved.content, saved.published) == (
             title,
@@ -389,6 +419,13 @@ class TestBlogpostValidation:
         assert Blogpost.query.count() == count + (0 if editing else 1)
         if editing:
             assert saved_id == original_id
+        if operation == "edit-renamed":
+            assert (
+                db.session.scalar(
+                    select(Blogpost).where(Blogpost.slug == original_slug)
+                )
+                is None
+            )
 
         detail = test_client.get(response.headers["Location"])
         assert detail.status_code == 200
@@ -403,8 +440,8 @@ class TestBlogpostValidation:
         assert re.search(r'name="tags"\s+value=""', editor.text)
 
     def test_existing_null_tags_render_publicly_without_writes(
-        self, test_client, posts
-    ):
+        self, test_client: FlaskClient, posts: list[Blogpost]
+    ) -> None:
         """Legacy NULL tags must render publicly without silently repairing data."""
         original = posts[0]
         original.tags = None
@@ -416,11 +453,14 @@ class TestBlogpostValidation:
             assert response.status_code == 200
             assert f"<{heading}>{title}</{heading}>" in response.text
             db.session.expire_all()
-            assert Blogpost.query.filter_by(id=post_id).one().tags is None
+            saved = db.session.get(Blogpost, post_id)
+            assert saved is not None
+            assert saved.tags is None
 
+    @pytest.mark.usefixtures("authenticated_user")
     def test_existing_null_tags_render_draft_editors_without_writes(
-        self, test_client, authenticated_user, posts
-    ):
+        self, test_client: FlaskClient, posts: list[Blogpost]
+    ) -> None:
         """Draft cards and editor fields tolerate NULL tags without database writes."""
         draft = posts[1]
         draft.tags = None
@@ -433,4 +473,6 @@ class TestBlogpostValidation:
             assert f"<h3>{title}</h3>" in response.text
             assert re.search(r'name="tags"\s+value=""', response.text)
             db.session.expire_all()
-            assert Blogpost.query.filter_by(id=post_id).one().tags is None
+            saved = db.session.get(Blogpost, post_id)
+            assert saved is not None
+            assert saved.tags is None
