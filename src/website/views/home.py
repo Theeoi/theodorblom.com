@@ -1,6 +1,8 @@
 """Views for the / url."""
 
+import json
 import sqlite3
+from collections.abc import Mapping
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -15,6 +17,8 @@ from flask import (
 )
 from flask_login import current_user, login_required
 from jinja2_fragments.flask import render_block
+from markdown import markdown
+from markupsafe import Markup
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -138,10 +142,56 @@ def about():
     )
 
 
+def _read_now_cache() -> str | None:
+    config = cast(Mapping[str, object], current_app.config)
+    repo = config.get("NOW_GITHUB_REPO")
+    note_path = config.get("NOW_GITHUB_PATH")
+    ref = config.get("NOW_GITHUB_REF")
+    if (
+        not isinstance(repo, str)
+        or not isinstance(note_path, str)
+        or (ref is not None and not isinstance(ref, str))
+    ):
+        return None
+
+    try:
+        decoded = cast(
+            object,
+            json.loads(
+                (Path(current_app.instance_path) / "now-cache.json").read_text(
+                    encoding="utf-8"
+                )
+            ),
+        )
+    except OSError, ValueError:
+        return None
+
+    if not isinstance(decoded, dict):
+        return None
+
+    cache = cast(dict[str, object], decoded)
+    if cache.get("source") != {"repo": repo, "path": note_path, "ref": ref}:
+        return None
+    content = cache.get("content")
+    return content if isinstance(content, str) else None
+
+
 @home.route("/now")
 def now():
     """Definition of the /now site."""
+    content = _read_now_cache()
+    rendered = None
+    if content is not None:
+        rendered = Markup(
+            markdown(
+                content,
+                extensions=["toc", "fenced_code", "codehilite", "sane_lists"],
+            )
+        )
 
-    return render_template(
-        "pages/placeholder.html.jinja", user=current_user, title="Now"
+    return (
+        render_template(
+            "pages/home/now.html.jinja", user=current_user, content=rendered
+        ),
+        200 if content is not None else 503,
     )
