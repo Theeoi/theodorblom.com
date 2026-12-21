@@ -1,4 +1,5 @@
 import json
+import os
 import time
 from collections.abc import MutableMapping
 from concurrent.futures import ThreadPoolExecutor
@@ -211,6 +212,19 @@ class TestNow:
         )
         return calls
 
+    @staticmethod
+    def watch_cache_write(
+        monkeypatch: pytest.MonkeyPatch, cache_path: Path, written: Event
+    ) -> None:
+        replace = os.replace
+
+        def notify_after_replace(source: str | os.PathLike[str], target: str | os.PathLike[str]) -> None:
+            replace(source, target)
+            if Path(target) == cache_path:
+                written.set()
+
+        monkeypatch.setattr(os, "replace", notify_after_replace)
+
     def test_now_renders_fresh_cache_without_fetching(
         self, file_db_client: FlaskClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -230,6 +244,8 @@ class TestNow:
             file_db_client, content=self.old_note, age=2 * 60 * 60
         )
         started, release = Event(), Event()
+        cache_written = Event()
+        self.watch_cache_write(monkeypatch, cache_path, cache_written)
         calls = self.mock_github(
             monkeypatch, started=started, release=release, body=self.new_note
         )
@@ -248,6 +264,7 @@ class TestNow:
                 release.set()
 
         assert calls == [1]
+        assert cache_written.wait(1)
         assert (
             json.loads(cache_path.read_text(encoding="utf-8"))["content"]
             == self.new_note
@@ -262,6 +279,8 @@ class TestNow:
     ) -> None:
         cache_path = self.configure(file_db_client)
         started, release = Event(), Event()
+        cache_written = Event()
+        self.watch_cache_write(monkeypatch, cache_path, cache_written)
         calls = self.mock_github(
             monkeypatch, started=started, release=release, body=self.new_note
         )
@@ -279,13 +298,14 @@ class TestNow:
                 release.set()
 
         assert calls == [1]
+        assert cache_written.wait(1)
         assert (
             json.loads(cache_path.read_text(encoding="utf-8"))["content"]
             == self.new_note
         )
         response = file_db_client.get("/now")
         assert response.status_code == 200
-        assert "<h1>Updated note</h1>" in response.text
+        assert '<h1 id="updated-note">Updated note</h1>' in response.text
 
     def test_now_keeps_stale_cache_when_refresh_fails(
         self, file_db_client: FlaskClient, monkeypatch: pytest.MonkeyPatch
