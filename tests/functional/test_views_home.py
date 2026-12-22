@@ -248,6 +248,21 @@ test content
         assert "<h1>Cached note</h1>" in response.text
         assert not calls
 
+    def test_now_returns_503_for_unclosed_frontmatter(
+        self, file_db_client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _ = self.cache(
+            file_db_client,
+            note="---\nlast_modified: 2027-01-01\n# Cached note\nbody\n",
+            age=30 * 60,
+        )
+        calls = self.mock_github(monkeypatch)
+
+        response = file_db_client.get("/now")
+
+        assert response.status_code == 503
+        assert not calls
+
     def test_now_serves_stale_cache_while_refreshing(
         self, file_db_client: FlaskClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
