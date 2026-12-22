@@ -339,29 +339,62 @@ test content
         cache_path = self.cache(
             file_db_client, note=self.old_note, age=2 * 60 * 60
         )
+        original_cache = cast(
+            dict[str, object],
+            json.loads(cache_path.read_text(encoding="utf-8")),
+        )
+        cache_written = Event()
+        self.watch_cache_write(monkeypatch, cache_path, cache_written)
         calls = self.mock_github(monkeypatch, status=503)
 
         response = file_db_client.get("/now")
         assert response.status_code == 200
         assert "<h1>Cached note</h1>" in response.text
+        assert cache_written.wait(1)
         updated_cache = cast(
             dict[str, object],
             json.loads(cache_path.read_text(encoding="utf-8")),
         )
         assert updated_cache["note"] == self.old_note
-        assert isinstance(updated_cache["fetched_at"], int)
-        assert isinstance(updated_cache["retry_at"], int)
-        assert updated_cache["fetched_at"] < updated_cache["retry_at"]
+        assert updated_cache["fetched_at"] == original_cache["fetched_at"]
+        assert isinstance(updated_cache["retry_at"], (int, float))
+        assert updated_cache["retry_at"] > time.time()
 
         response = file_db_client.get("/now")
         assert response.status_code == 200
         assert "<h1>Cached note</h1>" in response.text
         assert calls == [1]
 
+    def test_now_cools_down_after_failure_without_cached_note(
+        self, file_db_client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        cache_path = self.configure(file_db_client)
+        cache_written = Event()
+        self.watch_cache_write(monkeypatch, cache_path, cache_written)
+        calls = self.mock_github(monkeypatch, status=503)
+
+        response = file_db_client.get("/now")
+
+        assert response.status_code == 503
+        assert cache_written.wait(1)
+        failed_cache = cast(
+            dict[str, object],
+            json.loads(cache_path.read_text(encoding="utf-8")),
+        )
+        assert failed_cache["note"] is None
+        assert isinstance(failed_cache["retry_at"], (int, float))
+        assert failed_cache["retry_at"] > time.time()
+
+        response = file_db_client.get("/now")
+        assert response.status_code == 503
+        assert calls == [1]
+
     def test_now_does_not_start_a_second_refresh(
         self, file_db_client: FlaskClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        cache_path = self.cache(file_db_client, note=self.old_note, age=2 * 60 * 60)
+        cache_path = self.cache(
+            file_db_client, note=self.old_note, age=2 * 60 * 60
+        )
         started, release = Event(), Event()
         cache_written = Event()
         self.watch_cache_write(monkeypatch, cache_path, cache_written)
