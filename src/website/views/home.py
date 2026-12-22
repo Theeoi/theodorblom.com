@@ -237,9 +237,7 @@ def _refresh_now_cache(
         lock_file.close()
 
 
-@home.route("/now")
-def now():
-    """Definition of the /now site."""
+def _get_now_note() -> str | None:
     config = cast(Mapping[str, object], current_app.config)
     repo = config.get("NOW_GITHUB_REPO")
     note_path = config.get("NOW_GITHUB_PATH")
@@ -254,66 +252,86 @@ def now():
     owner, separator, repository = (
         repo.partition("/") if isinstance(repo, str) else ("", "", "")
     )
-    if (
+    refresh_due = (
+        note is None
+        or fetched_at is None
+        or (datetime.now(UTC).timestamp() - fetched_at >= 3600)
+    )
+    if not (
         separator
         and owner
         and repository
         and isinstance(note_path, str)
         and isinstance(token, str)
         and token
-        and (
-            fetched_at is None
-            or datetime.now(UTC).timestamp() - fetched_at >= 3600
-        )
+        and refresh_due
     ):
-        lock_path = cache_path.with_name("now-cache.lock")
-        try:
-            lock_file = lock_path.open("a+b")
-            fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError, OSError:
-            if "lock_file" in locals():
-                lock_file.close()
-        else:
-            thread = Thread(
-                target=_refresh_now_cache,
-                args=(repo, note_path, token, cache_path, source, lock_file),
-                daemon=True,
-            )
-            try:
-                thread.start()
-            except RuntimeError:
-                lock_file.close()
+        return note
 
-    rendered, last_modified, title = None, None, None
-    frontmatter_end = -1
-    if note is not None:
-        lines = note.splitlines(keepends=True)
-        if lines and lines[0].strip() == "---":
-            for i, line in enumerate(lines[1:], start=1):
-                if line.strip() == "---":
-                    frontmatter_end = i
-                    break
-        content_start = frontmatter_end + 1
-        for i, line in enumerate(lines[content_start:], start=content_start):
-            if line.startswith("# "):
-                title = line[2:].strip()
-                content_start = i + 1
-                break
+    lock_file: BinaryIO | None = None
+    try:
+        lock_file = cache_path.with_name("now-cache.lock").open("a+b")
+        fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        Thread(
+            target=_refresh_now_cache,
+            args=(repo, note_path, token, cache_path, source, lock_file),
+            daemon=True,
+        ).start()
+        lock_file = None
+    except BlockingIOError, OSError, RuntimeError:
+        pass
+    finally:
+        if lock_file is not None:
+            lock_file.close()
+    return note
 
-        frontmatter, content = (
-            "".join(lines[1:frontmatter_end]),
-            "".join(lines[content_start:]),
-        )
-        last_modified: date | None = yaml.safe_load(frontmatter).get(
-            "last_modified"
-        )
 
-        rendered = Markup(
+def _parse_now_note(note: str) -> tuple[str, date, str] | None:
+    lines = note.splitlines(keepends=True)
+    if not lines or lines[0].strip() != "---":
+        return None
+
+    frontmatter_end = next(
+        (i for i, line in enumerate(lines[1:], 1) if line.strip() == "---"),
+        None,
+    )
+    if frontmatter_end is None:
+        return None
+    try:
+        metadata = yaml.safe_load("".join(lines[1:frontmatter_end]))
+    except yaml.YAMLError:
+        return None
+    if not isinstance(metadata, dict) or not isinstance(
+        metadata.get("last_modified"), date
+    ):
+        return None
+
+    body = lines[frontmatter_end + 1 :]
+    while body and not body[0].strip():
+        body.pop(0)
+    if not body or not body[0].startswith("# "):
+        return None
+    title = body.pop(0)[2:].strip()
+    if not title:
+        return None
+    return title, metadata["last_modified"], "".join(body)
+
+
+@home.route("/now")
+def now():
+    """Definition of the /now site."""
+    parsed = _parse_now_note(_get_now_note() or "")
+    title, last_modified, content = parsed or (None, None, None)
+    rendered = (
+        Markup(
             markdown(
                 content,
                 extensions=["toc", "fenced_code", "codehilite", "sane_lists"],
             )
         )
+        if content is not None
+        else None
+    )
 
     return (
         render_template(
@@ -323,5 +341,5 @@ def now():
             last_modified=last_modified,
             content=rendered,
         ),
-        200 if note is not None else 503,
+        200 if parsed is not None else 503,
     )
