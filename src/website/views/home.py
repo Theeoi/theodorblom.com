@@ -193,6 +193,8 @@ def now():
         cache_path=cache_path,
     )
     parsed = _parse_now_note(note or "")
+    if note is not None and parsed is None:
+        current_app.logger.warning("Could not parse the cached /now note.")
     title, last_modified, content = parsed or (None, None, None)
     rendered = (
         Markup(
