@@ -346,8 +346,10 @@ test content
     def test_now_does_not_start_a_second_refresh(
         self, file_db_client: FlaskClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        _ = self.cache(file_db_client, note=self.old_note, age=2 * 60 * 60)
+        cache_path = self.cache(file_db_client, note=self.old_note, age=2 * 60 * 60)
         started, release = Event(), Event()
+        cache_written = Event()
+        self.watch_cache_write(monkeypatch, cache_path, cache_written)
         calls = self.mock_github(
             monkeypatch, started=started, release=release, body=self.new_note
         )
@@ -366,6 +368,7 @@ test content
             assert first.result(timeout=1).status_code == 200
 
         assert calls == [1]
+        assert cache_written.wait(1)
 
 
 class TestStats:

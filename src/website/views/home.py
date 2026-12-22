@@ -1,5 +1,6 @@
 """Views for the / url."""
 
+import fcntl
 import json
 import os
 import sqlite3
@@ -10,7 +11,7 @@ from datetime import UTC, date, datetime, timedelta
 from http.client import HTTPException, HTTPSConnection
 from pathlib import Path
 from threading import Thread
-from typing import cast
+from typing import BinaryIO, cast
 from urllib.parse import quote
 
 import yaml
@@ -148,14 +149,9 @@ def about():
     )
 
 
-def _read_now_cache() -> tuple[str | None, float | None]:
-    config = cast(Mapping[str, object], current_app.config)
-    repo = config.get("NOW_GITHUB_REPO")
-    note_path = config.get("NOW_GITHUB_PATH")
-    if not isinstance(repo, str) or not isinstance(note_path, str):
-        return None, None
-
-    cache_path = Path(current_app.instance_path) / "now-cache.json"
+def _read_now_cache(
+    cache_path: Path, source: dict[str, str]
+) -> tuple[str | None, float | None]:
     try:
         decoded = cast(
             object,
@@ -168,7 +164,7 @@ def _read_now_cache() -> tuple[str | None, float | None]:
         return None, None
 
     cache = cast(dict[str, object], decoded)
-    if cache.get("source") != {"repo": repo, "path": note_path}:
+    if cache.get("source") != source:
         return None, None
     note = cache.get("note")
     fetched_at = cache.get("fetched_at")
@@ -183,59 +179,78 @@ def _refresh_now_cache(
     note_path: str,
     token: str,
     cache_path: Path,
+    source: dict[str, str],
+    lock_file: BinaryIO,
 ) -> None:
-    owner, repository = repo.split("/", 1)
-    api_path = (
-        f"/repos/{quote(owner, safe='')}/{quote(repository, safe='')}"
-        f"/contents/{quote(note_path.lstrip('/'), safe='/')}"
-    )
-
-    conn = HTTPSConnection("api.github.com", timeout=5)
     try:
-        conn.request(
-            "GET",
-            api_path,
-            headers={
-                "Authorization": f"Bearer {token}",
-                "Accept": "application/vnd.github.raw+json",
-                "User-Agent": "theodorblom.com",
-            },
-        )
-        response = conn.getresponse()
-        body = response.read(256 * 1024 + 1)
-        if response.status != 200 or len(body) > 256 * 1024:
+        note, fetched_at = _read_now_cache(cache_path, source)
+        if (
+            note is not None
+            and fetched_at is not None
+            and (datetime.now(UTC).timestamp() - fetched_at < 3600)
+        ):
             return
-        note = body.decode("utf-8")
-    except OSError, UnicodeError, ValueError, HTTPException:
-        return
-    finally:
-        conn.close()
 
-    record = {
-        "source": {"repo": repo, "path": note_path},
-        "note": note,
-        "fetched_at": datetime.now(UTC).timestamp(),
-        "retry_at": 0,
-    }
-    try:
-        cache_path.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", dir=cache_path.parent, delete=False
-        ) as temp:
-            json.dump(record, temp)
-            os.replace(temp.name, cache_path)
-    except OSError:
-        pass
+        owner, repository = repo.split("/", 1)
+        api_path = (
+            f"/repos/{quote(owner, safe='')}/{quote(repository, safe='')}"
+            f"/contents/{quote(note_path.lstrip('/'), safe='/')}"
+        )
+        conn = HTTPSConnection("api.github.com", timeout=5)
+        try:
+            conn.request(
+                "GET",
+                api_path,
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Accept": "application/vnd.github.raw+json",
+                    "User-Agent": "theodorblom.com",
+                },
+            )
+            response = conn.getresponse()
+            body = response.read(256 * 1024 + 1)
+            if response.status != 200 or len(body) > 256 * 1024:
+                return
+            note = body.decode("utf-8")
+        except OSError, UnicodeError, ValueError, HTTPException:
+            return
+        finally:
+            conn.close()
+
+        record = {
+            "source": source,
+            "note": note,
+            "fetched_at": datetime.now(UTC).timestamp(),
+            "retry_at": 0,
+        }
+        try:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=cache_path.parent, delete=False
+            ) as temp:
+                json.dump(record, temp)
+                temp_path = temp.name
+            os.replace(temp_path, cache_path)
+        except OSError:
+            pass
+    finally:
+        lock_file.close()
 
 
 @home.route("/now")
 def now():
     """Definition of the /now site."""
-    note, fetched_at = _read_now_cache()
     config = cast(Mapping[str, object], current_app.config)
     repo = config.get("NOW_GITHUB_REPO")
     note_path = config.get("NOW_GITHUB_PATH")
     token = config.get("NOW_GITHUB_TOKEN")
+    cache_path = Path(current_app.instance_path) / "now-cache.json"
+    source = (
+        {"repo": repo, "path": note_path}
+        if isinstance(repo, str) and isinstance(note_path, str)
+        else {}
+    )
+    note, fetched_at = _read_now_cache(cache_path, source)
     owner, separator, repository = (
         repo.partition("/") if isinstance(repo, str) else ("", "", "")
     )
@@ -251,18 +266,26 @@ def now():
             or datetime.now(UTC).timestamp() - fetched_at >= 3600
         )
     ):
-        Thread(
-            target=_refresh_now_cache,
-            args=(
-                repo,
-                note_path,
-                token,
-                Path(current_app.instance_path) / "now-cache.json",
-            ),
-            daemon=True,
-        ).start()
+        lock_path = cache_path.with_name("now-cache.lock")
+        try:
+            lock_file = lock_path.open("a+b")
+            fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError, OSError:
+            if "lock_file" in locals():
+                lock_file.close()
+        else:
+            thread = Thread(
+                target=_refresh_now_cache,
+                args=(repo, note_path, token, cache_path, source, lock_file),
+                daemon=True,
+            )
+            try:
+                thread.start()
+            except RuntimeError:
+                lock_file.close()
 
     rendered, last_modified, title = None, None, None
+    frontmatter_end = -1
     if note is not None:
         lines = note.splitlines(keepends=True)
         if lines and lines[0].strip() == "---":
