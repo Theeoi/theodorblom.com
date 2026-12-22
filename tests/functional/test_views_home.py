@@ -143,12 +143,14 @@ class TestNow:
     old_note: str = """---
 last_modified: 2027-01-01
 ---
+
 # Cached note
 test content
     """
     new_note: str = """---
 last_modified: 2027-01-02
 ---
+
 # Updated note
 test content
     """
@@ -246,19 +248,48 @@ test content
         assert "<h1>Cached note</h1>" in response.text
         assert not calls
 
-    def test_now_returns_503_for_unclosed_frontmatter(
-        self, file_db_client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+    @pytest.mark.parametrize(
+        "note",
+        [
+            pytest.param(
+                "---\nlast_modified: 2027-01-01\n# Cached note\nbody\n",
+                id="unclosed-frontmatter",
+            ),
+            pytest.param(
+                "---\nlast_modified: [\n---\n\n# Cached note\nbody\n",
+                id="invalid-yaml",
+            ),
+            pytest.param(
+                "---\n- 2027-01-01\n---\n\n# Cached note\nbody\n",
+                id="non-mapping-frontmatter",
+            ),
+            pytest.param(
+                "---\nlast_modified: not-a-date\n---\n\n# Cached note\nbody\n",
+                id="invalid-date",
+            ),
+            pytest.param(
+                "---\nlast_modified: 2027-01-01\n---\n\nbody\n",
+                id="missing-h1",
+            ),
+            pytest.param(
+                "---\nlast_modified: 2027-01-01\n---\n\n# \nbody\n",
+                id="empty-h1",
+            ),
+        ],
+    )
+    def test_now_returns_503_for_malformed_note(
+        self,
+        file_db_client: FlaskClient,
+        monkeypatch: pytest.MonkeyPatch,
+        note: str,
     ) -> None:
-        _ = self.cache(
-            file_db_client,
-            note="---\nlast_modified: 2027-01-01\n# Cached note\nbody\n",
-            age=30 * 60,
-        )
+        _ = self.cache(file_db_client, note=note, age=30 * 60)
         calls = self.mock_github(monkeypatch)
 
         response = file_db_client.get("/now")
 
         assert response.status_code == 503
+        assert b"temporarily unavailable" in response.get_data().lower()
         assert not calls
 
     def test_now_serves_stale_cache_while_refreshing(
