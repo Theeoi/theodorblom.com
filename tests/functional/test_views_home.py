@@ -268,6 +268,10 @@ test content
                 id="invalid-date",
             ),
             pytest.param(
+                "---\nlast_modified: 2026-02-30\n---\n\n# Cached note\nbody\n",
+                id="impossible-date",
+            ),
+            pytest.param(
                 "---\nlast_modified: 2027-01-01\n---\n\nbody\n",
                 id="missing-h1",
             ),

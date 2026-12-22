@@ -158,7 +158,7 @@ def _parse_now_note(note: str) -> tuple[str, date, str] | None:
         decoded = cast(
             object, yaml.safe_load("".join(lines[1:frontmatter_end]))
         )
-    except yaml.YAMLError:
+    except (ValueError, yaml.YAMLError):
         return None
     if not isinstance(decoded, dict):
         return None
