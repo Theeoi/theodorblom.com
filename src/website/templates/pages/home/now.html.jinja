@@ -6,7 +6,11 @@
     <main role="main">
         <section>
             {% if content is not none %}
-                <article id="content">{{ content }}</article>
+                <article>
+                    <h1>{{ title }}</h1>
+                    <p class="metainfo">Last Updated: {{ last_modified }}</p>
+                    <div id="content">{{ content }}</div>
+                </article>
             {% else %}
                 <h1>Now</h1>
                 <p>Now page is temporarily unavailable.</p>

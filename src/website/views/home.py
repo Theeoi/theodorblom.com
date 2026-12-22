@@ -1,13 +1,19 @@
 """Views for the / url."""
 
 import json
+import os
 import sqlite3
+import tempfile
 from collections.abc import Mapping
 from contextlib import closing
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from http.client import HTTPException, HTTPSConnection
 from pathlib import Path
+from threading import Thread
 from typing import cast
+from urllib.parse import quote
 
+import yaml
 from flask import (
     Blueprint,
     current_app,
@@ -142,46 +148,143 @@ def about():
     )
 
 
-def _read_now_cache() -> str | None:
+def _read_now_cache() -> tuple[str | None, float | None]:
     config = cast(Mapping[str, object], current_app.config)
     repo = config.get("NOW_GITHUB_REPO")
     note_path = config.get("NOW_GITHUB_PATH")
-    ref = config.get("NOW_GITHUB_REF")
-    if (
-        not isinstance(repo, str)
-        or not isinstance(note_path, str)
-        or (ref is not None and not isinstance(ref, str))
-    ):
-        return None
+    if not isinstance(repo, str) or not isinstance(note_path, str):
+        return None, None
 
+    cache_path = Path(current_app.instance_path) / "now-cache.json"
     try:
         decoded = cast(
             object,
-            json.loads(
-                (Path(current_app.instance_path) / "now-cache.json").read_text(
-                    encoding="utf-8"
-                )
-            ),
+            json.loads(cache_path.read_text(encoding="utf-8")),
         )
     except OSError, ValueError:
-        return None
+        return None, None
 
     if not isinstance(decoded, dict):
-        return None
+        return None, None
 
     cache = cast(dict[str, object], decoded)
-    if cache.get("source") != {"repo": repo, "path": note_path, "ref": ref}:
-        return None
-    content = cache.get("content")
-    return content if isinstance(content, str) else None
+    if cache.get("source") != {"repo": repo, "path": note_path}:
+        return None, None
+    note = cache.get("note")
+    fetched_at = cache.get("fetched_at")
+    return (
+        note if isinstance(note, str) else None,
+        float(fetched_at) if isinstance(fetched_at, (int, float)) else None,
+    )
+
+
+def _refresh_now_cache(
+    repo: str,
+    note_path: str,
+    token: str,
+    cache_path: Path,
+) -> None:
+    owner, repository = repo.split("/", 1)
+    api_path = (
+        f"/repos/{quote(owner, safe='')}/{quote(repository, safe='')}"
+        f"/contents/{quote(note_path.lstrip('/'), safe='/')}"
+    )
+
+    conn = HTTPSConnection("api.github.com", timeout=5)
+    try:
+        conn.request(
+            "GET",
+            api_path,
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Accept": "application/vnd.github.raw+json",
+                "User-Agent": "theodorblom.com",
+            },
+        )
+        response = conn.getresponse()
+        body = response.read(256 * 1024 + 1)
+        if response.status != 200 or len(body) > 256 * 1024:
+            return
+        note = body.decode("utf-8")
+    except OSError, UnicodeError, ValueError, HTTPException:
+        return
+    finally:
+        conn.close()
+
+    record = {
+        "source": {"repo": repo, "path": note_path},
+        "note": note,
+        "fetched_at": datetime.now(UTC).timestamp(),
+        "retry_at": 0,
+    }
+    try:
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=cache_path.parent, delete=False
+        ) as temp:
+            json.dump(record, temp)
+            os.replace(temp.name, cache_path)
+    except OSError:
+        pass
 
 
 @home.route("/now")
 def now():
     """Definition of the /now site."""
-    content = _read_now_cache()
-    rendered = None
-    if content is not None:
+    note, fetched_at = _read_now_cache()
+    config = cast(Mapping[str, object], current_app.config)
+    repo = config.get("NOW_GITHUB_REPO")
+    note_path = config.get("NOW_GITHUB_PATH")
+    token = config.get("NOW_GITHUB_TOKEN")
+    owner, separator, repository = (
+        repo.partition("/") if isinstance(repo, str) else ("", "", "")
+    )
+    if (
+        separator
+        and owner
+        and repository
+        and isinstance(note_path, str)
+        and isinstance(token, str)
+        and token
+        and (
+            fetched_at is None
+            or datetime.now(UTC).timestamp() - fetched_at >= 3600
+        )
+    ):
+        Thread(
+            target=_refresh_now_cache,
+            args=(
+                repo,
+                note_path,
+                token,
+                Path(current_app.instance_path) / "now-cache.json",
+            ),
+            daemon=True,
+        ).start()
+
+    rendered, last_modified, title = None, None, None
+    if note is not None:
+        lines = note.splitlines(keepends=True)
+        if lines and lines[0].strip() == "---":
+            for i, line in enumerate(lines[1:], start=1):
+                if line.strip() == "---":
+                    frontmatter_end = i
+                    break
+        content_start = frontmatter_end + 1
+        for i, line in enumerate(lines[content_start:], start=content_start):
+            if line.startswith("# "):
+                title = line[2:].strip()
+                content_start = i + 1
+                break
+
+        frontmatter, content = (
+            "".join(lines[1:frontmatter_end]),
+            "".join(lines[content_start:]),
+        )
+        last_modified: date | None = yaml.safe_load(frontmatter).get(
+            "last_modified"
+        )
+
         rendered = Markup(
             markdown(
                 content,
@@ -191,7 +294,11 @@ def now():
 
     return (
         render_template(
-            "pages/home/now.html.jinja", user=current_user, content=rendered
+            "pages/home/now.html.jinja",
+            user=current_user,
+            title=title,
+            last_modified=last_modified,
+            content=rendered,
         ),
-        200 if content is not None else 503,
+        200 if note is not None else 503,
     )
