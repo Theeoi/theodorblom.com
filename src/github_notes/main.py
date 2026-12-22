@@ -92,8 +92,13 @@ def _refresh(
                     },
                 )
                 response = conn.getresponse()
+                if response.status != 200:
+                    _logger.warning(
+                        "GitHub note request failed (HTTP %s).", response.status
+                    )
+                    raise OSError("GitHub note request failed")
                 body = response.read(256 * 1024 + 1)
-                if response.status != 200 or len(body) > 256 * 1024:
+                if len(body) > 256 * 1024:
                     raise OSError("GitHub note request failed")
                 refreshed_note = body.decode("utf-8")
                 if is_valid is not None and not is_valid(refreshed_note):
