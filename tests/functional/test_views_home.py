@@ -216,9 +216,7 @@ test content
             def close(self) -> None:
                 pass
 
-        monkeypatch.setattr(
-            "website.views.home.HTTPSConnection", FakeConnection, raising=False
-        )
+        monkeypatch.setattr("github_notes.main.HTTPSConnection", FakeConnection)
         return calls
 
     @staticmethod
