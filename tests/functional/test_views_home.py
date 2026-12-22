@@ -398,6 +398,36 @@ test content
         assert "<h1>Cached note</h1>" in response.text
         assert calls == [1]
 
+    def test_now_keeps_stale_cache_when_downloaded_note_is_invalid(
+        self, file_db_client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        cache_path = self.cache(
+            file_db_client, note=self.old_note, age=2 * 60 * 60
+        )
+        original_cache = cast(
+            dict[str, object],
+            json.loads(cache_path.read_text(encoding="utf-8")),
+        )
+        cache_written = Event()
+        self.watch_cache_write(monkeypatch, cache_path, cache_written)
+        invalid_note = "---\nlast_modified: 2027-01-03\n---\n\nNo title\n"
+        calls = self.mock_github(monkeypatch, body=invalid_note)
+
+        response = file_db_client.get("/now")
+
+        assert response.status_code == 200
+        assert "<h1>Cached note</h1>" in response.text
+        assert cache_written.wait(1)
+        updated_cache = cast(
+            dict[str, object],
+            json.loads(cache_path.read_text(encoding="utf-8")),
+        )
+        assert updated_cache["note"] == self.old_note
+        assert updated_cache["fetched_at"] == original_cache["fetched_at"]
+        assert isinstance(updated_cache["retry_at"], (int, float))
+        assert updated_cache["retry_at"] > time.time()
+        assert calls == [1]
+
     def test_now_cools_down_after_failure_without_cached_note(
         self, file_db_client: FlaskClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:

@@ -191,6 +191,7 @@ def now():
         note_path=note_path if isinstance(note_path, str) else "",
         token=token if isinstance(token, str) else None,
         cache_path=cache_path,
+        is_valid=lambda note: _parse_now_note(note) is not None,
     )
     parsed = _parse_now_note(note or "")
     if note is not None and parsed is None:

@@ -2,8 +2,10 @@
 
 import fcntl
 import json
+import logging
 import os
 import tempfile
+from collections.abc import Callable
 from datetime import UTC, datetime
 from http.client import HTTPException, HTTPSConnection
 from pathlib import Path
@@ -12,6 +14,7 @@ from typing import BinaryIO, cast
 from urllib.parse import quote
 
 _CACHE_TTL = 3600
+_logger = logging.getLogger(__name__)
 
 
 def _read_cache(
@@ -59,6 +62,7 @@ def _refresh(
     cache_path: Path,
     source: dict[str, str],
     lock_file: BinaryIO,
+    is_valid: Callable[[str], bool] | None,
 ) -> None:
     try:
         note, fetched_at, retry_at = _read_cache(cache_path, source)
@@ -92,6 +96,9 @@ def _refresh(
                 if response.status != 200 or len(body) > 256 * 1024:
                     raise OSError("GitHub note request failed")
                 refreshed_note = body.decode("utf-8")
+                if is_valid is not None and not is_valid(refreshed_note):
+                    _logger.warning("Downloaded GitHub note failed validation.")
+                    raise ValueError("Downloaded GitHub note failed validation")
             finally:
                 conn.close()
         except OSError, UnicodeError, ValueError, HTTPException:
@@ -114,7 +121,12 @@ def _refresh(
 
 
 def get_cached_note(
-    *, repo: str, note_path: str, token: str | None, cache_path: Path
+    *,
+    repo: str,
+    note_path: str,
+    token: str | None,
+    cache_path: Path,
+    is_valid: Callable[[str], bool] | None = None,
 ) -> str | None:
     """Return cached Markdown immediately and refresh it in the background."""
     source = {"repo": repo, "path": note_path}
@@ -136,7 +148,15 @@ def get_cached_note(
         fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
         Thread(
             target=_refresh,
-            args=(repo, note_path, token, cache_path, source, lock_file),
+            args=(
+                repo,
+                note_path,
+                token,
+                cache_path,
+                source,
+                lock_file,
+                is_valid,
+            ),
             daemon=True,
         ).start()
         lock_file = None
