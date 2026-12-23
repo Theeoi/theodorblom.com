@@ -1,0 +1,20 @@
+{% extends "base/base.html.jinja" %}
+{% block title %}
+    - Now
+{% endblock title %}
+{% block content %}
+    <main role="main">
+        <section id="now">
+            {% if content is not none %}
+                <article class="blogpost">
+                    <h1>{{ title }}</h1>
+                    <p class="metainfo">Last Updated: {{ last_modified }}</p>
+                    <div id="content">{{ content }}</div>
+                </article>
+            {% else %}
+                <h1>Now</h1>
+                <p>Now page is temporarily unavailable.</p>
+            {% endif %}
+        </section>
+    </main>
+{% endblock content %}

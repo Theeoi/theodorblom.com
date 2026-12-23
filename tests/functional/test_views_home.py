@@ -1,4 +1,12 @@
+import json
+import os
+import time
+from collections.abc import MutableMapping
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
+from pathlib import Path
+from threading import Event, Thread as RealThread
+from typing import Callable, cast
 from urllib.parse import quote
 
 import pytest
@@ -113,9 +121,7 @@ class TestIndex:
         assert b"Get in Touch" in response.get_data()
         assert b'class="blogpost-card"' not in response.get_data()
 
-    @pytest.mark.parametrize(
-        ("path", "title"), [("/about", "About me"), ("/now", "Now")]
-    )
+    @pytest.mark.parametrize(("path", "title"), [("/about", "About me")])
     def test_placeholder_pages(
         self, test_client: FlaskClient, path: str, title: str
     ) -> None:
@@ -129,6 +135,359 @@ class TestIndex:
     def test_index_post(self, test_client: FlaskClient) -> None:
         response = test_client.post("/")
         assert response.status_code == 405
+
+
+class TestNow:
+    repo: str = "theo/private-notes"
+    note_path: str = "website/now.md"
+    old_note: str = """---
+last_modified: 2027-01-01
+---
+
+# Cached note
+test content
+    """
+    new_note: str = """---
+last_modified: 2027-01-02
+---
+
+# Updated note
+test content
+    """
+
+    def configure(self, client: FlaskClient) -> Path:
+        app = client.application
+        config = cast(MutableMapping[str, object], app.config)
+        config.update(
+            NOW_GITHUB_REPO=self.repo,
+            NOW_GITHUB_PATH=self.note_path,
+            NOW_GITHUB_TOKEN="test-token",
+        )
+        return Path(app.instance_path) / "now-cache.json"
+
+    def cache(self, client: FlaskClient, *, note: str, age: int) -> Path:
+        path = self.configure(client)
+        _ = path.write_text(
+            json.dumps(
+                {
+                    "source": {
+                        "repo": self.repo,
+                        "path": self.note_path,
+                    },
+                    "note": note,
+                    "fetched_at": time.time() - age,
+                    "retry_at": 0,
+                }
+            ),
+            encoding="utf-8",
+        )
+        return path
+
+    @staticmethod
+    def mock_github(
+        monkeypatch: pytest.MonkeyPatch,
+        *,
+        started: Event | None = None,
+        release: Event | None = None,
+        body: str = "# Updated note",
+        status: int = 200,
+    ) -> list[int]:
+        calls: list[int] = []
+
+        class FakeResponse:
+            def __init__(self) -> None:
+                self.status: int = status
+
+            def read(self, _limit: int) -> bytes:
+                return body.encode()
+
+        class FakeConnection:
+            def __init__(self, _host: str, timeout: int) -> None:
+                assert timeout == 5
+
+            def request(self, *_args: object, **_kwargs: object) -> None:
+                calls.append(1)
+                if started:
+                    started.set()
+                if release:
+                    assert release.wait(2)
+
+            def getresponse(self) -> FakeResponse:
+                return FakeResponse()
+
+            def close(self) -> None:
+                pass
+
+        monkeypatch.setattr("github_notes.main.HTTPSConnection", FakeConnection)
+        return calls
+
+    @staticmethod
+    def watch_cache_write(
+        monkeypatch: pytest.MonkeyPatch, cache_path: Path, written: Event
+    ) -> None:
+        replace = os.replace
+
+        def notify_after_replace(
+            source: str | os.PathLike[str], target: str | os.PathLike[str]
+        ) -> None:
+            replace(source, target)
+            if Path(target) == cache_path:
+                written.set()
+
+        monkeypatch.setattr(os, "replace", notify_after_replace)
+
+    @staticmethod
+    def track_refresh_threads(
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> list[RealThread]:
+        threads: list[RealThread] = []
+
+        def start_thread(
+            *,
+            target: Callable[..., None],
+            args: tuple[object, ...],
+            daemon: bool,
+        ) -> RealThread:
+            thread = RealThread(target=target, args=args, daemon=daemon)
+            threads.append(thread)
+            return thread
+
+        monkeypatch.setattr("github_notes.main.Thread", start_thread)
+        return threads
+
+    def test_now_renders_fresh_cache_without_fetching(
+        self, file_db_client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _ = self.cache(file_db_client, note=self.old_note, age=30 * 60)
+        calls = self.mock_github(monkeypatch)
+
+        response = file_db_client.get("/now")
+
+        assert response.status_code == 200
+        assert "<h1>Cached note</h1>" in response.text
+        assert not calls
+
+    @pytest.mark.parametrize(
+        "note",
+        [
+            pytest.param(
+                "---\nlast_modified: 2027-01-01\n# Cached note\nbody\n",
+                id="unclosed-frontmatter",
+            ),
+            pytest.param(
+                "---\nlast_modified: [\n---\n\n# Cached note\nbody\n",
+                id="invalid-yaml",
+            ),
+            pytest.param(
+                "---\n- 2027-01-01\n---\n\n# Cached note\nbody\n",
+                id="non-mapping-frontmatter",
+            ),
+            pytest.param(
+                "---\nlast_modified: not-a-date\n---\n\n# Cached note\nbody\n",
+                id="invalid-date",
+            ),
+            pytest.param(
+                "---\nlast_modified: 2026-02-30\n---\n\n# Cached note\nbody\n",
+                id="impossible-date",
+            ),
+            pytest.param(
+                "---\nlast_modified: 2027-01-01\n---\n\nbody\n",
+                id="missing-h1",
+            ),
+            pytest.param(
+                "---\nlast_modified: 2027-01-01\n---\n\n# \nbody\n",
+                id="empty-h1",
+            ),
+        ],
+    )
+    def test_now_returns_503_for_malformed_note(
+        self,
+        file_db_client: FlaskClient,
+        monkeypatch: pytest.MonkeyPatch,
+        note: str,
+    ) -> None:
+        _ = self.cache(file_db_client, note=note, age=30 * 60)
+        calls = self.mock_github(monkeypatch)
+
+        response = file_db_client.get("/now")
+
+        assert response.status_code == 503
+        assert b"temporarily unavailable" in response.get_data().lower()
+        assert not calls
+
+    def test_now_serves_stale_cache_while_refreshing(
+        self, file_db_client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        cache_path = self.cache(
+            file_db_client, note=self.old_note, age=2 * 60 * 60
+        )
+        started, release = Event(), Event()
+        cache_written = Event()
+        self.watch_cache_write(monkeypatch, cache_path, cache_written)
+        calls = self.mock_github(
+            monkeypatch, started=started, release=release, body=self.new_note
+        )
+        app = file_db_client.application
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            try:
+                response_future = pool.submit(
+                    lambda: app.test_client().get("/now")
+                )
+                response = response_future.result(timeout=1)
+                assert response.status_code == 200
+                assert "<h1>Cached note</h1>" in response.text
+                assert started.wait(1)
+            finally:
+                release.set()
+
+        assert calls == [1]
+        assert cache_written.wait(1)
+        assert (
+            json.loads(cache_path.read_text(encoding="utf-8"))["note"]
+            == self.new_note
+        )
+        response = file_db_client.get("/now")
+        assert response.status_code == 200
+        assert "<h1>Updated note</h1>" in response.text
+        assert calls == [1]
+
+    def test_now_returns_503_while_populating_missing_cache(
+        self, file_db_client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        cache_path = self.configure(file_db_client)
+        started, release = Event(), Event()
+        cache_written = Event()
+        self.watch_cache_write(monkeypatch, cache_path, cache_written)
+        calls = self.mock_github(
+            monkeypatch, started=started, release=release, body=self.new_note
+        )
+        app = file_db_client.application
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            try:
+                response_future = pool.submit(
+                    lambda: app.test_client().get("/now")
+                )
+                response = response_future.result(timeout=1)
+                assert response.status_code == 503
+                assert started.wait(1)
+            finally:
+                release.set()
+
+        assert calls == [1]
+        assert cache_written.wait(1)
+        assert (
+            json.loads(cache_path.read_text(encoding="utf-8"))["note"]
+            == self.new_note
+        )
+        response = file_db_client.get("/now")
+        assert response.status_code == 200
+        assert "<h1>Updated note</h1>" in response.text
+
+    @pytest.mark.parametrize(
+        ("status", "body"),
+        [
+            pytest.param(503, "# Updated note", id="http-error"),
+            pytest.param(
+                200,
+                "---\nlast_modified: 2027-01-03\n---\n\nNo title\n",
+                id="malformed-note",
+            ),
+        ],
+    )
+    def test_now_keeps_stale_cache_when_refresh_fails(
+        self,
+        file_db_client: FlaskClient,
+        monkeypatch: pytest.MonkeyPatch,
+        status: int,
+        body: str,
+    ) -> None:
+        cache_path = self.cache(
+            file_db_client, note=self.old_note, age=2 * 60 * 60
+        )
+        original_cache = cast(
+            dict[str, object],
+            json.loads(cache_path.read_text(encoding="utf-8")),
+        )
+        threads = self.track_refresh_threads(monkeypatch)
+        calls = self.mock_github(monkeypatch, status=status, body=body)
+
+        response = file_db_client.get("/now")
+        assert response.status_code == 200
+        assert "<h1>Cached note</h1>" in response.text
+        assert len(threads) == 1
+        threads[0].join(timeout=2)
+        assert not threads[0].is_alive()
+        updated_cache = cast(
+            dict[str, object],
+            json.loads(cache_path.read_text(encoding="utf-8")),
+        )
+        assert updated_cache["note"] == self.old_note
+        assert updated_cache["fetched_at"] == original_cache["fetched_at"]
+        assert isinstance(updated_cache["retry_at"], (int, float))
+        assert updated_cache["retry_at"] > time.time()
+
+        response = file_db_client.get("/now")
+        assert response.status_code == 200
+        assert "<h1>Cached note</h1>" in response.text
+        assert len(threads) == 1
+        assert calls == [1]
+
+    def test_now_cools_down_after_failure_without_cached_note(
+        self, file_db_client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        cache_path = self.configure(file_db_client)
+        threads = self.track_refresh_threads(monkeypatch)
+        calls = self.mock_github(monkeypatch, status=503)
+
+        response = file_db_client.get("/now")
+
+        assert response.status_code == 503
+        assert len(threads) == 1
+        threads[0].join(timeout=2)
+        assert not threads[0].is_alive()
+        failed_cache = cast(
+            dict[str, object],
+            json.loads(cache_path.read_text(encoding="utf-8")),
+        )
+        assert failed_cache["note"] is None
+        assert isinstance(failed_cache["retry_at"], (int, float))
+        assert failed_cache["retry_at"] > time.time()
+
+        response = file_db_client.get("/now")
+        assert response.status_code == 503
+        assert len(threads) == 1
+        assert calls == [1]
+
+    def test_now_does_not_start_a_second_refresh(
+        self, file_db_client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        cache_path = self.cache(
+            file_db_client, note=self.old_note, age=2 * 60 * 60
+        )
+        started, release = Event(), Event()
+        cache_written = Event()
+        self.watch_cache_write(monkeypatch, cache_path, cache_written)
+        calls = self.mock_github(
+            monkeypatch, started=started, release=release, body=self.new_note
+        )
+        app = file_db_client.application
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            try:
+                first = pool.submit(lambda: app.test_client().get("/now"))
+                assert started.wait(1)
+                second = pool.submit(lambda: app.test_client().get("/now"))
+                response = second.result(timeout=1)
+                assert response.status_code == 200
+                assert "<h1>Cached note</h1>" in response.text
+            finally:
+                release.set()
+            assert first.result(timeout=1).status_code == 200
+
+        assert calls == [1]
+        assert cache_written.wait(1)
 
 
 class TestStats:

@@ -1,7 +1,9 @@
 @use "../abstracts" as *;
 @use "sass:map";
 
-p {
+p,
+ol,
+ul {
   font-family: map.get($font-family, "primary");
   font-size: get-font-size("regular");
   line-height: 1.5;

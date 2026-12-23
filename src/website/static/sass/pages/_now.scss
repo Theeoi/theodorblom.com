@@ -1,0 +1,7 @@
+@use "../abstracts" as *;
+@use "sass:map";
+
+section#now > h1,
+section#now > article > h1 {
+  text-align: center;
+}

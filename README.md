@@ -135,6 +135,8 @@ Keep configuration private and outside version control. The application account 
 read access to config.py and write access to the databases and their containing
 directory.
 
+For the Now page, see [`/now` setup](docs/now.md).
+
 ### Deployment Host Trust
 
 Set the repository Actions secret `DEPLOY_KNOWN_HOSTS` to an independently
