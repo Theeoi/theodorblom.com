@@ -5,8 +5,8 @@ from collections.abc import MutableMapping
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from pathlib import Path
-from threading import Event
-from typing import cast
+from threading import Event, Thread as RealThread
+from typing import Callable, cast
 from urllib.parse import quote
 
 import pytest
@@ -236,6 +236,25 @@ test content
 
         monkeypatch.setattr(os, "replace", notify_after_replace)
 
+    @staticmethod
+    def track_refresh_threads(
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> list[RealThread]:
+        threads: list[RealThread] = []
+
+        def start_thread(
+            *,
+            target: Callable[..., None],
+            args: tuple[object, ...],
+            daemon: bool,
+        ) -> RealThread:
+            thread = RealThread(target=target, args=args, daemon=daemon)
+            threads.append(thread)
+            return thread
+
+        monkeypatch.setattr("github_notes.main.Thread", start_thread)
+        return threads
+
     def test_now_renders_fresh_cache_without_fetching(
         self, file_db_client: FlaskClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -391,14 +410,15 @@ test content
             dict[str, object],
             json.loads(cache_path.read_text(encoding="utf-8")),
         )
-        cache_written = Event()
-        self.watch_cache_write(monkeypatch, cache_path, cache_written)
+        threads = self.track_refresh_threads(monkeypatch)
         calls = self.mock_github(monkeypatch, status=status, body=body)
 
         response = file_db_client.get("/now")
         assert response.status_code == 200
         assert "<h1>Cached note</h1>" in response.text
-        assert cache_written.wait(1)
+        assert len(threads) == 1
+        threads[0].join(timeout=2)
+        assert not threads[0].is_alive()
         updated_cache = cast(
             dict[str, object],
             json.loads(cache_path.read_text(encoding="utf-8")),
@@ -411,20 +431,22 @@ test content
         response = file_db_client.get("/now")
         assert response.status_code == 200
         assert "<h1>Cached note</h1>" in response.text
+        assert len(threads) == 1
         assert calls == [1]
 
     def test_now_cools_down_after_failure_without_cached_note(
         self, file_db_client: FlaskClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         cache_path = self.configure(file_db_client)
-        cache_written = Event()
-        self.watch_cache_write(monkeypatch, cache_path, cache_written)
+        threads = self.track_refresh_threads(monkeypatch)
         calls = self.mock_github(monkeypatch, status=503)
 
         response = file_db_client.get("/now")
 
         assert response.status_code == 503
-        assert cache_written.wait(1)
+        assert len(threads) == 1
+        threads[0].join(timeout=2)
+        assert not threads[0].is_alive()
         failed_cache = cast(
             dict[str, object],
             json.loads(cache_path.read_text(encoding="utf-8")),
@@ -435,6 +457,7 @@ test content
 
         response = file_db_client.get("/now")
         assert response.status_code == 503
+        assert len(threads) == 1
         assert calls == [1]
 
     def test_now_does_not_start_a_second_refresh(
